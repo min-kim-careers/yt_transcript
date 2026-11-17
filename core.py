@@ -8,10 +8,20 @@ LANGS = ("ko", "en")
 CHUNK_SECONDS = 45  # transcript is split into chunks of this length
 CONTEXT = 1         # keep this many chunks before/after each matching chunk
 
-KEYWORDS = []
-KEYWORD_RE = re.compile("|".join(re.escape(k) for k in KEYWORDS), re.IGNORECASE)
-# numbers with units (3%, 5조, 100달러), tickers (NVDA), 6-digit Korean stock codes
-NUMBER_RE = re.compile(r"\d+(\.\d+)?\s*(%|퍼센트|프로|bp|원|달러|조|억|만|배|포인트)|\b[A-Z]{2,5}\b|\b\d{6}\b")
+# Korean: matched anywhere, since particles attach to words (주식이, 금리는)
+KO_KEYWORDS = []
+# English: any case, must start a word ("stock" matches "stocks", but "rate" doesn't match "separate")
+EN_KEYWORDS = []
+# Acronyms/tickers: exact case, whole word ("AI" and "AI가" match, "said" doesn't)
+ACRONYMS = []
+
+NOT_AFTER_LETTER = r"(?<![A-Za-z])"
+KO_RE = re.compile("|".join(map(re.escape, KO_KEYWORDS)))
+EN_RE = re.compile(NOT_AFTER_LETTER + "(" + "|".join(EN_KEYWORDS) + ")", re.IGNORECASE)
+ACRONYM_RE = re.compile(NOT_AFTER_LETTER + "(" + "|".join(map(re.escape, ACRONYMS)) + ")(?![A-Za-z])")
+# numbers with units (3%, 5조, 100달러, $54), 6-digit Korean stock codes
+NUMBER_RE = re.compile(r"\d+(\.\d+)?\s*(%|퍼센트|프로|bp|원|달러|조|억|만|배|포인트)|\$\d|\b\d{6}\b")
+HIT_RES = (KO_RE, EN_RE, ACRONYM_RE, NUMBER_RE)
 
 VIDEO_ID_RE = re.compile(r"(?:[?&]v=|youtu\.be/|/shorts/|/live/)([\w-]{11})")
 
@@ -130,7 +140,7 @@ def to_chunks(lines):
 
 def filter_chunks(chunks):
     """Keep chunks with keywords/numbers/tickers plus CONTEXT neighbours. Cut parts marked [...]"""
-    hits = {i for i, (_, c) in enumerate(chunks) if KEYWORD_RE.search(c) or NUMBER_RE.search(c)}
+    hits = {i for i, (_, c) in enumerate(chunks) if any(r.search(c) for r in HIT_RES)}
     keep = sorted({j for i in hits for j in range(i - CONTEXT, i + CONTEXT + 1) if 0 <= j < len(chunks)})
     parts, prev = [], None
     for i in keep:
