@@ -20,7 +20,7 @@ POST /api/fetch {text, max_new} · GET /api/status · GET /api/videos?q= · GET 
 ## Key behaviour (don't break)
 - Rate limit protection is the top priority: known video IDs (any status) are never re-fetched; 2s delay between videos; backoff 60/180/600s on 429/"not a bot", then stop; only one job runs at a time.
 - Statuses: ok, no_captions, unavailable are stored. Other errors are not stored, so they retry next run.
-- Caption priority: manual ko/en, then auto `*-orig`, then auto translated.
+- Caption priority: the video's own language (yt-dlp `language`) first, manual then auto (`*-orig`, then plain); then the other of ko/en. Don't trust `-orig` alone: YouTube marks many auto-translations `-orig` too.
 - Filter: 45s chunks, keep keyword/number/ticker hits ±1 chunk, gaps marked `[...]`.
 
 ## Conventions
