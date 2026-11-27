@@ -76,16 +76,16 @@ def list_video_ids(ydl, url):
 
 
 def pick_track(info):
-    """Prefer manual subs, then original-language auto captions, then translated auto captions."""
+    """Captions in the video's own language first (manual, then auto), then the other of ko/en.
+    YouTube labels many auto-translations "-orig" too, so the video's language decides, not the label."""
     manual = info.get("subtitles") or {}
     auto = info.get("automatic_captions") or {}
+    own = (info.get("language") or "").split("-")[0]  # "en-US" -> "en"
+    langs = sorted(LANGS, key=lambda lang: lang != own)  # video's language first
     candidates = []
-    for lang in LANGS:
+    for lang in langs:
         candidates += [(manual, k) for k in manual if k == lang or k.startswith(lang + "-")]
-    for lang in LANGS:
-        candidates += [(auto, k) for k in auto if k == f"{lang}-orig"]
-    for lang in LANGS:
-        candidates += [(auto, lang)] if lang in auto else []
+        candidates += [(auto, k) for k in (f"{lang}-orig", lang) if k in auto]
     for source, key in candidates:
         formats = {f.get("ext"): f["url"] for f in source[key]}
         for ext in ("json3", "vtt"):

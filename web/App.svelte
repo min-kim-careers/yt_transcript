@@ -96,7 +96,22 @@
   }
 
   async function copy(text) {
-    await navigator.clipboard.writeText(text)
+    try {
+      await navigator.clipboard.writeText(text) // only works on https or localhost
+    } catch {
+      // e.g. a phone opening http://<pc-ip>:5173: use the old copy method instead
+      const ta = document.createElement("textarea")
+      ta.value = text
+      ta.readOnly = true // stops the phone keyboard popping up
+      ta.style.position = "fixed"
+      ta.style.opacity = "0"
+      document.body.append(ta)
+      ta.select()
+      ta.setSelectionRange(0, text.length) // iPhone needs this to select everything
+      const ok = document.execCommand("copy")
+      ta.remove()
+      if (!ok) return alert("Copy failed. Try again, or use Download.")
+    }
     alert(`Copied ${text.length.toLocaleString()} characters`)
   }
 
