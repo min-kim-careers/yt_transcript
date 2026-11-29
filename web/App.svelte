@@ -10,7 +10,7 @@
   let q = $state("") // search box
   let videos = $state([]) // stored videos (no text)
   let open = $state(null) // video being viewed, with text
-  let showFull = $state(false) // viewer: full vs filtered text
+  let viewMode = $state("filtered") // viewer: summary, filtered or full text
   let selected = $state([]) // ids ticked for copying together
   let sortBy = $state("fetched") // list order
 
@@ -56,6 +56,10 @@
         : `q=${encodeURIComponent(q)}`),
   )
 
+  const viewText = $derived(
+    open ? { summary: open.summary, filtered: open.filtered_text, full: open.full_text }[viewMode] : "",
+  )
+
   const getJson = async (url) => (await fetch(url)).json()
 
   async function loadVideos() {
@@ -70,6 +74,16 @@
     log = s.log
     if (running) setTimeout(poll, 1000)
     else loadVideos()
+  }
+
+  async function summarize() {
+    const res = await fetch("/api/summarize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: selected }),
+    })
+    if (!res.ok) return alert((await res.json()).detail)
+    poll()
   }
 
   async function stopFetch() {
@@ -92,7 +106,7 @@
 
   async function view(id) {
     open = await getJson(`/api/videos/${id}`)
-    showFull = false
+    viewMode = open.summary ? "summary" : "filtered"
   }
 
   async function copy(text) {
@@ -115,8 +129,10 @@
     alert(`Copied ${text.length.toLocaleString()} characters`)
   }
 
-  async function copyAll() {
-    copy(await (await fetch(exportUrl)).text())
+  async function copyAll(extra = "") {
+    const text = await (await fetch(exportUrl + extra)).text()
+    if (!text) return alert("Nothing to copy (no summaries yet?)")
+    copy(text)
   }
 
   function toggleAll(e) {
@@ -220,8 +236,12 @@
         <option value="channel">Channel</option>
         <option value="status">Status</option>
       </select>
-      <button class={btn} onclick={copyAll}
+      <button class={btn} onclick={() => copyAll()}
         >{selected.length ? `Copy ${selected.length} selected` : "Copy all filtered"}</button
+      >
+      <button class={btn} onclick={() => copyAll("&summaries=true")}>Copy summaries</button>
+      <button class={btn} onclick={summarize} disabled={running || !selected.length}
+        >Summarize {selected.length || ""}</button
       >
       <a
         class="text-sm text-blue-600 hover:underline dark:text-blue-400"
@@ -280,7 +300,7 @@
             disabled={v.status !== "ok"}>{v.title}</button
           >
           <small class="ml-2 {muted}"
-            >{v.upload_date} · {v.channel} · {v.status}</small
+            >{v.upload_date} · {v.channel} · {v.status}{v.summarized ? " · ✓ summary" : ""}</small
           >
         </li>
         {/if}
@@ -292,20 +312,18 @@
     <section class="space-y-2">
       <div class="flex flex-wrap items-center gap-3">
         <strong class="flex-1">{open.title}</strong>
-        <label class="text-sm"
-          ><input type="checkbox" bind:checked={showFull} /> Full text</label
-        >
-        <button
-          class={btn}
-          onclick={() => copy(showFull ? open.full_text : open.filtered_text)}
-          >Copy</button
-        >
+        <select class={input} bind:value={viewMode}>
+          <option value="summary" disabled={!open.summary}>Summary</option>
+          <option value="filtered">Filtered</option>
+          <option value="full">Full text</option>
+        </select>
+        <button class={btn} onclick={() => copy(viewText)}>Copy</button>
         <button class="{btn} bg-red-600 hover:bg-red-700" onclick={() => deleteVideos([open.id])}
           >Delete</button
         >
         <button class={btnGray} onclick={() => (open = null)}>Close</button>
       </div>
-      <pre class={box}>{showFull ? open.full_text : open.filtered_text}</pre>
+      <pre class={box}>{viewText}</pre>
     </section>
   {/if}
 </main>

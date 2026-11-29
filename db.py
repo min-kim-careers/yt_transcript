@@ -1,4 +1,5 @@
-"""SQLite storage. One file: transcripts.db next to this script."""
+"""SQLite storage. One file: transcripts.db next to this script. Tables: videos, summaries."""
+import json
 import os
 import sqlite3
 from pathlib import Path
@@ -24,6 +25,10 @@ def init():
         id TEXT PRIMARY KEY, url TEXT, title TEXT, channel TEXT, upload_date TEXT,
         lang TEXT, status TEXT, full_text TEXT, filtered_text TEXT,
         fetched_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
+    # One summary per video. summary is the model's JSON answer; prompt_version marks stale ones.
+    _run("""CREATE TABLE IF NOT EXISTS summaries (
+        video_id TEXT PRIMARY KEY, summary TEXT, model TEXT, prompt_version INTEGER,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
 
 
 def known_ids():
@@ -39,12 +44,29 @@ def save(v):
 
 def delete(ids):
     """Remove videos. They count as new again, so the next fetch re-downloads them."""
-    _run(f"DELETE FROM videos WHERE id IN ({','.join('?' * len(ids))})", ids)
+    marks = ",".join("?" * len(ids))
+    _run(f"DELETE FROM videos WHERE id IN ({marks})", ids)
+    _run(f"DELETE FROM summaries WHERE video_id IN ({marks})", ids)
+
+
+def save_summary(vid, summary, model, prompt_version):
+    _run("INSERT OR REPLACE INTO summaries (video_id, summary, model, prompt_version) VALUES (?,?,?,?)",
+         (vid, json.dumps(summary, ensure_ascii=False), model, prompt_version))
+
+
+def get_summary(vid):
+    """Summary row with summary parsed back into a dict, or None."""
+    rows = _run("SELECT * FROM summaries WHERE video_id = ?", (vid,))
+    if not rows:
+        return None
+    return rows[0] | {"summary": json.loads(rows[0]["summary"])}
 
 
 def search(q=""):
-    """Video list without the text, for the UI."""
-    return _run("""SELECT id, title, channel, upload_date, status, lang, fetched_at FROM videos
+    """Video list without the text, for the UI. summarized = 1 if the video has a summary."""
+    return _run("""SELECT id, title, channel, upload_date, status, lang, fetched_at,
+                          EXISTS(SELECT 1 FROM summaries WHERE video_id = videos.id) AS summarized
+                   FROM videos
                    WHERE title LIKE ? OR channel LIKE ? ORDER BY upload_date DESC""", (f"%{q}%",) * 2)
 
 

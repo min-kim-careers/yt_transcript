@@ -4,6 +4,7 @@ Web server. Run from this folder:
 """
 import threading
 import time
+import urllib.error
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -11,6 +12,7 @@ from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+import analysis
 import core
 import db
 
@@ -91,6 +93,47 @@ def run_job(urls, max_new):
         job["running"] = False
 
 
+def run_summaries(ids):
+    """Summarise each video through the local LLM, skipping ones already done with this prompt."""
+    try:
+        for n, vid in enumerate(ids, 1):
+            if job["stop"]:
+                return
+            v, prefix = db.get(vid), f"[{n}/{len(ids)}]"
+            if not v or v["status"] != "ok":
+                continue
+            old = db.get_summary(vid)
+            if old and old["prompt_version"] == analysis.PROMPT_VERSION:
+                log(f"{prefix} {v['title']} -> already summarized", "warn")
+                continue
+            if not v["filtered_text"]:
+                log(f"{prefix} {v['title']} -> nothing market-related to summarize", "warn")
+                continue
+            log(f"{prefix} {v['channel']} · {v['title']}")
+            try:
+                summary, model = analysis.summarize(v["filtered_text"], lambda msg: log(f"{prefix}   {msg}"))
+            except urllib.error.URLError as e:  # server down: no point trying the next videos
+                log(f"Can't reach llama-server at {analysis.LLM_URL}: {e.reason}", "error")
+                return
+            except Exception as e:
+                log(f"{prefix} error: {e}", "error")
+                continue
+            db.save_summary(vid, summary, model, analysis.PROMPT_VERSION)  # saved right away
+            log(f"{prefix} summarized", "ok")
+    finally:
+        log("Done")
+        job["running"] = False
+
+
+def start(target, *args):
+    """Run target(*args) as the one background job."""
+    if job["running"]:
+        raise HTTPException(409, "A job is already running")
+    job.update(running=True, stop=False, log=[])
+    threading.Thread(target=target, args=args, daemon=True).start()
+    return {"ok": True}
+
+
 class FetchRequest(BaseModel):
     text: str         # URLs, one per line
     max_new: int = 0  # 0 = no limit
@@ -98,19 +141,26 @@ class FetchRequest(BaseModel):
 
 @app.post("/api/fetch")
 def start_fetch(req: FetchRequest):
-    if job["running"]:
-        raise HTTPException(409, "A job is already running")
     urls = core.parse_urls(req.text)
     if not urls:
         raise HTTPException(400, "No URLs found")
-    job.update(running=True, stop=False, log=[])
-    threading.Thread(target=run_job, args=(urls, req.max_new), daemon=True).start()
-    return {"ok": True}
+    return start(run_job, urls, req.max_new)
+
+
+class SummarizeRequest(BaseModel):
+    ids: list[str]
+
+
+@app.post("/api/summarize")
+def start_summarize(req: SummarizeRequest):
+    if not req.ids:
+        raise HTTPException(400, "No videos selected")
+    return start(run_summaries, req.ids)
 
 
 @app.post("/api/stop")
 def stop():
-    """Stop the running job after the current video (saved videos are kept)."""
+    """Stop the running job after the current video (saved videos/summaries are kept)."""
     if job["running"] and not job["stop"]:
         job["stop"] = True
         log("Stopping after the current video...", "warn")
@@ -139,16 +189,22 @@ def video(vid: str):
     v = db.get(vid)
     if not v:
         raise HTTPException(404, "Not found")
-    return v
+    s = db.get_summary(vid)
+    return v | {"summary": analysis.to_text(v, s["summary"]) if s else ""}
 
 
 @app.get("/api/export", response_class=PlainTextResponse)
-def export(q: str = "", ids: str = "", full: bool = False, download: bool = False):
-    """Matching (or chosen, ids=a,b,c) transcripts as one copy-paste friendly text."""
+def export(q: str = "", ids: str = "", full: bool = False, summaries: bool = False, download: bool = False):
+    """Matching (or chosen, ids=a,b,c) transcripts, or their summaries, as one copy-paste friendly text."""
     wanted = set(ids.split(",")) if ids else None
     parts = []
     for v in db.with_text("" if wanted else q):
         if wanted and v["id"] not in wanted:
+            continue
+        if summaries:  # videos without a summary are left out
+            s = db.get_summary(v["id"])
+            if s:
+                parts.append(analysis.to_text(v, s["summary"]))
             continue
         text = v["full_text"] if full else v["filtered_text"]
         if text:
