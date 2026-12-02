@@ -22,13 +22,16 @@ import db
 
 DELAY = 2                 # seconds between videos
 BACKOFF = [60, 180, 600]  # waits after each consecutive rate limit; then the job stops
-CHANNELS = Path(__file__).with_name("channels.local.txt")  # your channel list, kept out of git
+OLD_CHANNELS = Path(__file__).with_name("channels.local.txt")  # imported once into the channels table
 NEWEST_PER_CHANNEL = 10   # "Fetch my channels" only looks at each channel's newest videos
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")      # fine-grained token: Contents read/write on SUMMARIES_REPO only
 SUMMARIES_REPO = os.environ.get("SUMMARIES_REPO", "")  # e.g. me/yt_summaries; each summary run adds one file there
 
 app = FastAPI()
 db.init()
+if OLD_CHANNELS.exists() and not db.channels():
+    for url in core.parse_channels(OLD_CHANNELS.read_text(encoding="utf-8"))[0]:
+        db.add_channel(url)
 job = {"running": False, "stop": False, "log": []}  # one job at a time, so we never hit YouTube in parallel
 
 
@@ -67,10 +70,10 @@ def fetch_one(ydl, vid, prefix):
         return not wait(DELAY)
 
 
-def run_job(urls, max_new, summarize=False, newest=0):
+def run_job(sources, max_new, summarize=False, newest=0):
     """Fetch new videos from each URL, then (if asked) summarise the ones just fetched."""
     try:
-        fetched = fetch_all(urls, max_new, newest)
+        fetched = fetch_all(sources, max_new, newest)
         if summarize and fetched and not job["stop"]:
             log(f"Summarizing {len(fetched)} new video(s)")
             push_summaries(summarize_all(fetched))
@@ -79,21 +82,24 @@ def run_job(urls, max_new, summarize=False, newest=0):
         job["running"] = False
 
 
-def fetch_all(urls, max_new, newest):
-    """Returns the IDs fetched this run."""
+def fetch_all(sources, max_new, newest):
+    """sources: (url, title words) pairs. Returns the IDs fetched this run."""
     known = db.known_ids()
     fetched = []
     with core.new_ydl() as ydl:
         # One URL at a time: list it, fetch its new videos, then the next URL
-        for url in urls:
+        for url, words in sources:
             if job["stop"]:
                 break
-            log(f"Listing {url}")
+            log(f"Listing {url}" + (f" (titles with: {', '.join(words)})" if words else ""))
+            meta = {}
             try:
-                found = core.list_video_ids(ydl, url, newest)
+                found = core.list_video_ids(ydl, url, newest, words, meta)
             except Exception as e:
                 log(f"  failed: {e}", "error")
+                db.update_channel(url, status="failed")  # ignored if not a saved channel
                 continue
+            db.update_channel(url, name=meta.get("name") or url, status="ok")
             new = [i for i in found if i not in known]
             if len(found) == 1 and not new:  # a single video link we already have
                 v = db.get(found[0])
@@ -196,19 +202,51 @@ def start_fetch(req: FetchRequest):
     urls = core.parse_urls(req.text)
     if not urls:
         raise HTTPException(400, "No URLs found")
-    return start(run_job, urls, req.max_new, req.summarize)
+    return start(run_job, [(u, ()) for u in urls], req.max_new, req.summarize)
 
 
 @app.post("/api/fetch-channels")
 def start_fetch_channels(req: FetchRequest):
-    """Like /api/fetch, but for the URLs in channels.local.txt (read fresh each time)."""
-    if not CHANNELS.exists():
-        raise HTTPException(400, "channels.local.txt not found (one channel URL per line)")
-    text = "\n".join(l for l in CHANNELS.read_text(encoding="utf-8").splitlines() if not l.strip().startswith("#"))
-    urls = core.parse_urls(text)
-    if not urls:
-        raise HTTPException(400, "No URLs in channels.local.txt")
-    return start(run_job, urls, req.max_new, req.summarize, NEWEST_PER_CHANNEL)
+    """Like /api/fetch, but for the enabled channels in the channels table (newest videos only)."""
+    sources = [(c["url"], [w.strip() for w in c["title_filter"].split(",") if w.strip()])
+               for c in db.channels() if c["enabled"]]
+    if not sources:
+        raise HTTPException(400, "No channels enabled")
+    return start(run_job, sources, req.max_new, req.summarize, NEWEST_PER_CHANNEL)
+
+
+@app.get("/api/channels")
+def list_channels():
+    return db.channels()
+
+
+class ChannelsRequest(BaseModel):
+    text: str  # one or many channel links / @handles, any format
+
+
+@app.post("/api/channels")
+def add_channels(req: ChannelsRequest):
+    urls, rejected = core.parse_channels(req.text)
+    added = sum(db.add_channel(u) for u in urls)
+    return {"added": added, "existing": len(urls) - added, "rejected": rejected}
+
+
+class ChannelUpdate(BaseModel):
+    url: str
+    title_filter: str | None = None
+    enabled: bool | None = None
+
+
+@app.patch("/api/channels")
+def update_channel(req: ChannelUpdate):
+    db.update_channel(req.url, **req.model_dump(exclude={"url"}, exclude_none=True))
+    return {"ok": True}
+
+
+@app.delete("/api/channels")
+def delete_channel(url: str):
+    db.delete_channel(url)
+    return {"ok": True}
 
 
 class SummarizeRequest(BaseModel):
