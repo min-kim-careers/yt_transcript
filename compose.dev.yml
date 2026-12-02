@@ -13,6 +13,8 @@ services:
     environment:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}        # from .env (not committed)
       GEMINI_MODELS: ${GEMINI_MODELS:-gemini-flash-latest,gemini-flash-lite-latest}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}            # optional: upload each run's summaries to SUMMARIES_REPO
+      SUMMARIES_REPO: ${SUMMARIES_REPO:-}
     restart: unless-stopped
 
   web:

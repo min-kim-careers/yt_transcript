@@ -12,7 +12,7 @@ Fetches Korean/English transcripts from YouTube channels/playlists/videos via yt
 ## Run
 docker compose -f compose.dev.yml up -d    # http://localhost:5173, reloads on save
 Without Docker: `uvicorn app:app --reload` + `pnpm dev` in web/ (proxies /api to :8000).
-Summaries need `GEMINI_API_KEY` in `.env` (optional `GEMINI_MODELS`, comma-separated, tried in order).
+Summaries need `GEMINI_API_KEY` in `.env` (optional `GEMINI_MODELS`, comma-separated, tried in order). Optional `GITHUB_TOKEN` + `SUMMARIES_REPO`: each summary run uploads its summaries as one new UTC-timestamped file to that repo.
 
 ## API
 POST /api/fetch {text, max_new, summarize} · POST /api/fetch-channels {max_new, summarize} (URLs from gitignored `channels.local.txt`, newest 10 per channel) · POST /api/summarize {ids} · POST /api/stop · GET /api/status · GET /api/videos?q= · DELETE /api/videos?ids= · GET /api/videos/{id} · GET /api/export?q=&ids=&full=&summaries=&download=
