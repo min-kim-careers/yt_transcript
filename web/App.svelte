@@ -185,7 +185,7 @@
       class="{input} w-full"
       rows="5"
       bind:value={urlText}
-      placeholder="Channel / playlist / video URLs, one per line"></textarea>
+      placeholder="Channel / playlist / video URLs, pasted any way (spaces, commas, no gaps)"></textarea>
     <div class="flex flex-wrap items-center gap-3">
       <input
         type="file"

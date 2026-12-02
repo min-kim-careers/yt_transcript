@@ -135,7 +135,7 @@ def start(target, *args):
 
 
 class FetchRequest(BaseModel):
-    text: str         # URLs, one per line
+    text: str         # any text containing URLs
     max_new: int = 0  # 0 = no limit
 
 
