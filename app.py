@@ -156,7 +156,10 @@ def summarize_all(ids):
 
 def push_summaries(ids):
     """Upload this run's summaries to SUMMARIES_REPO as one new file. Skipped if not configured."""
-    if not (GITHUB_TOKEN and SUMMARIES_REPO and ids):
+    if not ids:
+        return
+    if not (GITHUB_TOKEN and SUMMARIES_REPO):
+        log("Upload skipped: GITHUB_TOKEN or SUMMARIES_REPO not set", "warn")
         return
     text = "\n\n".join(f"{analysis.to_text(v, db.get_summary(i)['summary'])}\n{v['url']}"
                         for i in ids if (v := db.get(i)))

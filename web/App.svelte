@@ -152,6 +152,8 @@
     copy(text, key)
   }
 
+  const logTime = (l) => new Date(l.time * 1000).toLocaleTimeString("sv")
+
   const elapsed = $derived.by(() => {
     const sec = Math.max(0, Math.round((now - started) / 1000))
     return sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${sec % 60}s`
@@ -242,7 +244,18 @@
       <p class="flex items-center gap-2 text-sm {muted}">{@render spinner()} Working… {elapsed}</p>
     {/if}
     {#if log.length}
-      <pre class={box}>{#each log as l}<div class={logColors[l.level]}>{new Date(l.time * 1000).toLocaleTimeString("sv")}  {l.msg}</div>{/each}</pre>
+      <div class="relative">
+        <button
+          class="absolute right-2 top-2 {muted} hover:text-gray-900 dark:hover:text-gray-100"
+          title="Copy log"
+          onclick={() => copy(log.map((l) => `${logTime(l)}  ${l.msg}`).join("\n"), "log")}
+          ><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+            >{#if copied === "log"}<path d="M20 6 9 17l-5-5" />{:else}<rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />{/if}</svg
+          ></button
+        >
+        <pre class="{box} pr-8">{#each log as l}<div class={logColors[l.level]}>{logTime(l)}  {l.msg}</div>{/each}</pre>
+      </div>
     {/if}
   </section>
 
