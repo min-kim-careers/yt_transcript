@@ -19,7 +19,7 @@
   let urlText = $state("") // URLs pasted for a manual fetch
   let running = $state(false) // is a job running on the server
   let job = $state("") // which job this page started: "fetch" or "summarize"
-  let started = $state(0) // when the running job was first seen (ms)
+  let started = $state(0) // when the running job started (ms, from the server)
   let now = $state(Date.now()) // updated each poll, for the elapsed time
   let busy = $state("") // button waiting for the server, e.g. "copy"
   let copied = $state("") // button that just copied, shows "Copied ✓" for 2s
@@ -96,16 +96,19 @@
   }
 
   // Ask the server for job progress every second while a job runs
+  // Job status and the saved log: every second while a job runs, every 30 s otherwise
+  // (so a cron run shows up without reloading)
+  let pollTimer
   async function poll() {
-    const s = await getJson("/api/status")
-    if (s.log.length !== log.length) loadVideos() // a video was saved: refresh the list
+    clearTimeout(pollTimer)
+    const [s, lines] = await Promise.all([getJson("/api/status"), getJson("/api/log?limit=300")])
+    if (lines.at(-1)?.id !== log.at(-1)?.id) loadVideos() // something happened: refresh the list
     now = Date.now()
-    if (s.running && !running) started = now
+    started = s.started * 1000
     if (!s.running) job = ""
     running = s.running
-    log = s.log
-    if (running) setTimeout(poll, 1000)
-    else loadVideos()
+    log = lines
+    pollTimer = setTimeout(poll, running ? 1000 : 30000)
   }
 
   async function summarize() {
@@ -196,6 +199,17 @@
   }
 
   const logTime = (l) => new Date(l.time * 1000).toLocaleTimeString("sv")
+  const logIcons = { info: "•", ok: "✓", warn: "⚠", error: "✗" }
+  // one log line as text: a divider for each job's title, else "time icon message"
+  const logLine = (l) =>
+    l.level === "job"
+      ? `── ${l.msg} · ${new Date(l.time * 1000).toLocaleString("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} ──`
+      : `${logTime(l)}  ${logIcons[l.level] || "•"} ${l.msg}`
+  let logBox = $state() // the log <pre>, scrolled to the newest line when one arrives
+  const lastLogId = $derived(log.at(-1)?.id)
+  $effect(() => {
+    if (lastLogId && logBox) logBox.scrollTop = logBox.scrollHeight
+  })
 
   const elapsed = $derived.by(() => {
     const sec = Math.max(0, Math.round((now - started) / 1000))
@@ -229,10 +243,11 @@
   const heading = "border-b border-gray-200 pb-1 text-sm font-semibold uppercase tracking-wide dark:border-gray-700 " + muted
   const iconBtn = muted + " hover:text-gray-900 dark:hover:text-gray-100"
   const logColors = {
+    job: "mt-3 font-semibold text-blue-700 first:mt-0 dark:text-blue-400",
     info: "",
     ok: "text-green-700 dark:text-green-400",
     warn: "text-amber-700 dark:text-amber-400",
-    error: "text-red-600 dark:text-red-400",
+    error: "font-medium text-red-600 dark:text-red-400",
   }
 
   poll() // on page load: show a running job if any, and load the video list
@@ -342,13 +357,13 @@
           <button
             class="absolute right-2 top-2 {iconBtn}"
             title="Copy log"
-            onclick={() => copy(log.map((l) => `${logTime(l)}  ${l.msg}`).join("\n"), "log")}
+            onclick={() => copy(log.map(logLine).join("\n"), "log")}
             ><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
               >{#if copied === "log"}<path d="M20 6 9 17l-5-5" />{:else}<rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />{/if}</svg
             ></button
           >
-          <pre class="{box} pr-8">{#each log as l}<div class={logColors[l.level]}>{logTime(l)}  {l.msg}</div>{/each}</pre>
+          <pre class="{box} pr-8" bind:this={logBox}>{#each log as l (l.id)}<div class={logColors[l.level]}>{logLine(l)}</div>{/each}</pre>
         </div>
       {/if}
     </section>

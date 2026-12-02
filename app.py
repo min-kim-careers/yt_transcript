@@ -32,12 +32,53 @@ db.init()
 if OLD_CHANNELS.exists() and not db.channels():
     for url in core.parse_channels(OLD_CHANNELS.read_text(encoding="utf-8"))[0]:
         db.add_channel(url)
-job = {"running": False, "stop": False, "log": []}  # one job at a time, so we never hit YouTube in parallel
+# One job at a time, so we never hit YouTube in parallel. counts feed the "Finished" line.
+job = {"running": False, "stop": False, "log": [], "id": 0, "started": 0, "counts": {}}
 
 
 def log(msg, level="info"):
-    """level: info, ok (green), warn (amber), error (red). The browser shows the time in local time."""
-    job["log"].append({"time": time.time(), "msg": msg, "level": level})
+    """level: job (divider), info, ok (green), warn (amber), error (red). Saved to the logs table too."""
+    line = {"time": time.time(), "msg": msg, "level": level}
+    job["log"].append(line)
+    db.add_log(job["id"], line["time"], level, msg)
+    if level == "error":
+        job["counts"]["errors"] = job["counts"].get("errors", 0) + 1
+
+
+def count(key):
+    job["counts"][key] = job["counts"].get(key, 0) + 1
+
+
+def duration(seconds):
+    m, s = divmod(round(seconds), 60)
+    return f"{m} min {s} s" if m else f"{s} s"
+
+
+def finish():
+    """Last steps of every job: report errors, then a one-line summary."""
+    report_errors()
+    c = job["counts"]
+    log(f"Finished: {c.get('new', 0)} new videos, {c.get('summarised', 0)} summarised, "
+        f"{c.get('errors', 0)} errors ({duration(time.time() - job['started'])})",
+        "error" if c.get("errors") else "ok")
+    job["running"] = False
+
+
+def channel_label(url):
+    """Saved channel name, or the @handle from the URL."""
+    names = {c["url"]: c["name"] for c in db.channels()}
+    return names.get(url) or (url.split("/")[3] if url.count("/") >= 3 else url)
+
+
+def http_reason(e):
+    """Plain-English reason for a failed GitHub request, with the technical detail in brackets."""
+    reasons = {401: "token rejected, check GITHUB_TOKEN", 403: "token lacks permission for the repo",
+               404: "repo not found, check SUMMARIES_REPO"}
+    if isinstance(e, urllib.error.HTTPError):
+        return f"{reasons.get(e.code, 'GitHub error')} ({e.code})"
+    if isinstance(e, urllib.error.URLError):
+        return f"no network ({e.reason})"
+    return str(e)
 
 
 def wait(seconds):
@@ -56,17 +97,21 @@ def fetch_one(ydl, vid, prefix):
             v = core.fetch_video(ydl, vid)
         except core.RateLimited:
             if pause is None:
-                log("Rate limited repeatedly. Stopped. Try again later.", "error")
+                log("YouTube blocked us repeatedly. Stopped. Try again in an hour.", "error")
                 return False
-            log(f"{prefix} rate limited, waiting {pause}s", "warn")
+            log(f"YouTube is limiting us, waiting {duration(pause)}…", "warn")
             if wait(pause):
                 return False
             continue  # retry the same video
         except Exception as e:
-            log(f"{prefix} {vid} error (will retry next run): {e}", "error")
+            log(f"Couldn't get video {vid}, will retry next run ({e}) {prefix}", "error")
         else:
             db.save(v)  # saved right away, so an interrupted job keeps what it got
-            log(f"{prefix} {v['title']} -> {v['status']}", "ok" if v["status"] == "ok" else "warn")
+            count("new")
+            if v["status"] == "ok":
+                log(f"Got transcript: {v['title']} {prefix}", "ok")
+            else:
+                log(f"{'No captions' if v['status'] == 'no_captions' else 'Unavailable'}: {v['title']} {prefix}", "warn")
         return not wait(DELAY)
 
 
@@ -75,12 +120,10 @@ def run_job(sources, max_new, summarize=False, newest=0):
     try:
         fetched = fetch_all(sources, max_new, newest)
         if summarize and fetched and not job["stop"]:
-            log(f"Summarizing {len(fetched)} new video(s)")
+            log(f"Summarising {len(fetched)} new video(s)")
             push_summaries(summarize_all(fetched))
     finally:
-        report_errors()
-        log("Done")
-        job["running"] = False
+        finish()
 
 
 def fetch_all(sources, max_new, newest):
@@ -92,26 +135,28 @@ def fetch_all(sources, max_new, newest):
         for url, words in sources:
             if job["stop"]:
                 break
-            log(f"Listing {url}" + (f" (titles with: {', '.join(words)})" if words else ""))
+            log(f"Checking {channel_label(url)}" + (f" (titles with: {', '.join(words)})" if words else ""))
             meta = {}
             try:
                 found = core.list_video_ids(ydl, url, newest, words, meta)
             except Exception as e:
-                log(f"  failed: {e}", "error")
+                log(f"Couldn't check {channel_label(url)} ({e})", "error")
                 db.update_channel(url, status="failed")  # ignored if not a saved channel
                 continue
             db.update_channel(url, name=meta.get("name") or url, status="ok")
             new = [i for i in found if i not in known]
             if len(found) == 1 and not new:  # a single video link we already have
                 v = db.get(found[0])
-                log(f"  already fetched: {v['channel']} · {v['title']}", "warn")
+                log(f"Already have: {v['title']}", "warn")
+            elif newest:
+                log(f"{len(new)} new video(s) of the latest {len(found)}", "info" if new else "warn")
             else:
-                log(f"  {len(found)} videos, {len(new)} new", "info" if new else "warn")
+                log(f"{len(new)} new video(s) of {len(found)}", "info" if new else "warn")
             for n, vid in enumerate(new, 1):
                 if max_new and len(fetched) >= max_new:
-                    log(f"Reached max {max_new} new videos")
+                    log(f"Stopped at your limit of {max_new} new videos", "warn")
                     return fetched
-                ok = fetch_one(ydl, vid, f"[{n}/{len(new)}]")
+                ok = fetch_one(ydl, vid, f"({n}/{len(new)})")
                 known.add(vid)
                 fetched.append(vid)
                 if not ok:
@@ -123,41 +168,40 @@ def run_summaries(ids):
     try:
         push_summaries(summarize_all(ids))
     finally:
-        report_errors()
-        log("Done")
-        job["running"] = False
+        finish()
 
 
 def summarize_all(ids):
     """Summarise each video with Gemini, skipping ones already done with this prompt. Returns the IDs summarised."""
     done = []
     if not analysis.GEMINI_API_KEY:
-        log("GEMINI_API_KEY not set (add it to .env)", "error")
+        log("No Gemini key. Add GEMINI_API_KEY to .env", "error")
         return done
     for n, vid in enumerate(ids, 1):
         if job["stop"]:
             return done
-        v, prefix = db.get(vid), f"[{n}/{len(ids)}]"
+        v, prefix = db.get(vid), f"({n}/{len(ids)})"
         if not v or v["status"] != "ok":
             continue
         old = db.get_summary(vid)
         if old and old["prompt_version"] == analysis.PROMPT_VERSION:
-            log(f"{prefix} {v['title']} -> already summarized", "warn")
+            log(f"Already summarised: {v['title']}", "warn")
             continue
         if not v["full_text"]:
-            log(f"{prefix} {v['title']} -> no transcript to summarize", "warn")
+            log(f"No transcript to summarise: {v['title']}", "warn")
             continue
-        log(f"{prefix} {v['channel']} · {v['title']}")
+        log(f"Summarising: {v['title']} {prefix}")
         try:
-            summary, model = analysis.summarize(v["full_text"], lambda msg: log(f"{prefix}   {msg}"))
+            summary, model = analysis.summarize(v["full_text"], log)
         except (analysis.Busy, urllib.error.URLError) as e:  # next videos would fail the same way
-            log(f"Stopped: {getattr(e, 'reason', e)}", "error")
+            log(f"Stopped summarising: {'Gemini is busy on all models, try later' if isinstance(e, analysis.Busy) else 'no network'} ({getattr(e, 'reason', e)})", "error")
             return done
         except Exception as e:
-            log(f"{prefix} error: {e}", "error")
+            log(f"Couldn't summarise {v['title']} ({e})", "error")
             continue
         db.save_summary(vid, summary, model, analysis.PROMPT_VERSION)  # saved right away
-        log(f"{prefix} summarized", "ok")
+        log(f"Summarised: {v['title']}", "ok")
+        count("summarised")
         done.append(vid)
     return done
 
@@ -179,15 +223,15 @@ def push_summaries(ids):
     if not ids:
         return
     if not (GITHUB_TOKEN and SUMMARIES_REPO):
-        log("Upload skipped: GITHUB_TOKEN or SUMMARIES_REPO not set", "warn")
+        log("Not sending to GitHub: GITHUB_TOKEN or SUMMARIES_REPO not set", "warn")
         return
     text = "\n\n".join(f"{analysis.to_text(v, db.get_summary(i)['summary'])}\n{v['url']}"
                         for i in ids if (v := db.get(i)))
     try:
         path = upload(".txt", text, f"{len(ids)} summaries")
-        log(f"Uploaded {len(ids)} summaries to {SUMMARIES_REPO}/{path}", "ok")
+        log(f"Sent {len(ids)} summaries to GitHub ({path})", "ok")
     except Exception as e:  # summaries are already saved locally; only the upload failed
-        log(f"Upload to GitHub failed: {e}", "error")
+        log(f"Couldn't send summaries to GitHub: {http_reason(e)}", "error")
 
 
 def report_errors():
@@ -197,16 +241,17 @@ def report_errors():
     text = "\n".join(time.strftime("%H:%M:%S UTC  ", time.gmtime(l["time"])) + l["msg"] for l in job["log"])
     try:
         path = upload("_errors.txt", text, "job errors")
-        log(f"Errors reported to {SUMMARIES_REPO}/{path}", "warn")
+        log(f"Sent this error log to GitHub ({path})", "warn")
     except Exception as e:
-        log(f"Couldn't report errors to GitHub: {e}", "error")
+        log(f"Couldn't send the error log to GitHub: {http_reason(e)}", "error")
 
 
-def start(target, *args):
-    """Run target(*args) as the one background job."""
+def start(title, target, *args):
+    """Run target(*args) as the one background job. title heads its part of the log."""
     if job["running"]:
         raise HTTPException(409, "A job is already running")
-    job.update(running=True, stop=False, log=[])
+    job.update(running=True, stop=False, log=[], id=db.next_job_id(), started=time.time(), counts={})
+    log(title, "job")
     threading.Thread(target=target, args=args, daemon=True).start()
     return {"ok": True}
 
@@ -222,7 +267,7 @@ def start_fetch(req: FetchRequest):
     urls = core.parse_urls(req.text)
     if not urls:
         raise HTTPException(400, "No URLs found")
-    return start(run_job, [(u, ()) for u in urls], req.max_new, req.summarize)
+    return start("Fetch pasted URLs", run_job, [(u, ()) for u in urls], req.max_new, req.summarize)
 
 
 @app.post("/api/fetch-channels")
@@ -232,7 +277,7 @@ def start_fetch_channels(req: FetchRequest):
                for c in db.channels() if c["enabled"]]
     if not sources:
         raise HTTPException(400, "No channels enabled")
-    return start(run_job, sources, req.max_new, req.summarize, NEWEST_PER_CHANNEL)
+    return start("Fetch my channels", run_job, sources, req.max_new, req.summarize, NEWEST_PER_CHANNEL)
 
 
 @app.get("/api/channels")
@@ -277,7 +322,7 @@ class SummarizeRequest(BaseModel):
 def start_summarize(req: SummarizeRequest):
     if not req.ids:
         raise HTTPException(400, "No videos selected")
-    return start(run_summaries, req.ids)
+    return start(f"Summarise {len(req.ids)} video(s)", run_summaries, req.ids)
 
 
 @app.post("/api/stop")
@@ -285,13 +330,19 @@ def stop():
     """Stop the running job after the current video (saved videos/summaries are kept)."""
     if job["running"] and not job["stop"]:
         job["stop"] = True
-        log("Stopping after the current video...", "warn")
+        log("Stopping after the current video…", "warn")
     return {"ok": True}
 
 
 @app.get("/api/status")
 def status():
     return job
+
+
+@app.get("/api/log")
+def recent_log(limit: int = 300):
+    """Log lines across jobs (kept in the database), oldest first."""
+    return db.recent_logs(limit)
 
 
 @app.get("/api/videos")
