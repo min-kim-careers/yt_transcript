@@ -109,12 +109,12 @@ def run_summaries(ids):
             if old and old["prompt_version"] == analysis.PROMPT_VERSION:
                 log(f"{prefix} {v['title']} -> already summarized", "warn")
                 continue
-            if not v["filtered_text"]:
-                log(f"{prefix} {v['title']} -> nothing market-related to summarize", "warn")
+            if not v["full_text"]:
+                log(f"{prefix} {v['title']} -> no transcript to summarize", "warn")
                 continue
             log(f"{prefix} {v['channel']} · {v['title']}")
             try:
-                summary, model = analysis.summarize(v["filtered_text"], lambda msg: log(f"{prefix}   {msg}"))
+                summary, model = analysis.summarize(v["full_text"], lambda msg: log(f"{prefix}   {msg}"))
             except (analysis.Busy, urllib.error.URLError) as e:  # next videos would fail the same way
                 log(f"Stopped: {getattr(e, 'reason', e)}", "error")
                 return

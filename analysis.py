@@ -10,7 +10,7 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 # Tried in order; the lite model has its own capacity, so it often works when the main one is busy
 GEMINI_MODELS = os.environ.get("GEMINI_MODELS", "gemini-flash-latest,gemini-flash-lite-latest").split(",")
 BUSY_WAITS = (10, 30)  # seconds to wait before retrying a busy model (HTTP 429/503)
-PROMPT_VERSION = 2   # bump after changing the prompt or schema: older summaries count as stale
+PROMPT_VERSION = 3   # bump after changing the prompt or schema: older summaries count as stale
 
 TAGS = ["us-stocks", "kr-stocks", "rates", "inflation", "fx", "bonds", "commodities", "crypto",
         "real-estate", "semiconductors", "ai", "earnings", "macro", "politics", "technical-analysis"]
@@ -40,6 +40,7 @@ RULES = """Rules:
 - Copy numbers exactly. Keep Korean numbers in their original units with English in brackets, e.g. 3조원 (3 trillion won).
 - Write "unclear" rather than guessing. Use an empty list when there is nothing for a field.
 - One item per distinct point. Never repeat an item or list near-identical variants of it.
+- Ignore ads, sponsorships, greetings and channel promotion.
 - Write in English.
 
 Fields:
