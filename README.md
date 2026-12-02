@@ -28,6 +28,8 @@ Try a small "Max new videos" first.
 
 Summaries: put `GEMINI_API_KEY=...` (free key from Google AI Studio) in `.env`.
 
+Channels: list them in `channels.local.txt` (any format, `#` for comments; not committed), then use "Fetch my channels". It checks each channel's newest 10 videos. Tick "Summarize new" to summarise new videos in the same run.
+
 Filter keywords live in `keywords.local.txt` (one per line, `#` for comments; not committed). Without it, only numbers with units are matched. Restart the API after editing.
 
 ## Disclaimer
