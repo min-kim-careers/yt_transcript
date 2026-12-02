@@ -250,7 +250,8 @@
     error: "font-medium text-red-600 dark:text-red-400",
   }
 
-  poll() // on page load: show a running job if any, and load the video list
+  poll() // on page load: show a running job if any, and the log
+  loadVideos()
   loadChannels()
 </script>
 
