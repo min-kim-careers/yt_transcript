@@ -39,14 +39,13 @@ def new_ydl():
     return yt_dlp.YoutubeDL(YDL_OPTS)
 
 
+URL_RE = re.compile(r"https?://.+?(?=https?://|[\s,;|\"'<>]|$)")  # also splits links pasted with no gap
+
+
 def parse_urls(text):
-    """Text (one URL per line, first column) -> list of URLs."""
-    urls = []
-    for line in text.splitlines():
-        first = re.split(r"[,\t ]+", line.strip())[0].strip('"')
-        if first.startswith("http"):
-            urls.append(first)
-    return urls
+    """Any pasted text -> URLs in it, duplicates removed, order kept."""
+    urls = [u.rstrip(".)]") for u in URL_RE.findall(text)]
+    return list(dict.fromkeys(urls))
 
 
 def _raise_if_rate_limited(e):
