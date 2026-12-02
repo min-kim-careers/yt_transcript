@@ -26,6 +26,8 @@ cd web && pnpm install && pnpm dev         # UI on http://localhost:5173
 
 Try a small "Max new videos" first.
 
+Optional: add your own filter keywords to `keywords.local.txt` (one per line, `#` for comments; not committed). Restart the API after editing.
+
 ## Disclaimer
 
 - For personal use. You are responsible for following [YouTube's Terms of Service](https://www.youtube.com/t/terms) and for respecting the copyright of the creators whose transcripts you fetch. Don't redistribute fetched transcripts.

@@ -13,3 +13,4 @@ web/dist/
 *.cookies
 cookies*.txt
 .env
+keywords.local.txt

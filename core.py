@@ -1,6 +1,7 @@
 """YouTube logic only: list channel videos, fetch captions, parse, filter. No web or database code."""
 import json
 import re
+from pathlib import Path
 
 import yt_dlp
 
@@ -14,6 +15,20 @@ KO_KEYWORDS = []
 EN_KEYWORDS = []
 # Acronyms/tickers: exact case, whole word ("AI" and "AI가" match, "said" doesn't)
 ACRONYMS = []
+
+# Optional personal keywords, one per line, kept out of git: Korean -> KO, all caps/&/digits -> ACRONYMS, else EN
+LOCAL_KEYWORDS = Path(__file__).with_name("keywords.local.txt")
+if LOCAL_KEYWORDS.exists():
+    for word in LOCAL_KEYWORDS.read_text(encoding="utf-8").splitlines():
+        word = word.strip()
+        if not word or word.startswith("#"):
+            continue
+        if re.search("[가-힣]", word):
+            KO_KEYWORDS.append(word)
+        elif word.isupper() or re.search(r"[&\d]", word):
+            ACRONYMS.append(word)
+        else:
+            EN_KEYWORDS.append(re.escape(word))
 
 NOT_AFTER_LETTER = r"(?<![A-Za-z])"
 KO_RE = re.compile("|".join(map(re.escape, KO_KEYWORDS)))
