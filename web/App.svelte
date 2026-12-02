@@ -210,6 +210,10 @@
   const box =
     "whitespace-pre-wrap rounded bg-gray-100 p-3 text-sm max-h-96 overflow-auto dark:bg-gray-800"
   const muted = "text-gray-500 dark:text-gray-400"
+  const btnSm =
+    "inline-flex items-center gap-1.5 rounded bg-blue-600 px-2.5 py-1 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
+  const heading = "border-b border-gray-200 pb-1 text-sm font-semibold uppercase tracking-wide dark:border-gray-700 " + muted
+  const iconBtn = muted + " hover:text-gray-900 dark:hover:text-gray-100"
   const logColors = {
     info: "",
     ok: "text-green-700 dark:text-green-400",
@@ -225,58 +229,39 @@
   <span class="inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent"></span>
 {/snippet}
 
-<main class="mx-auto my-8 max-w-4xl space-y-8 px-4 font-sans">
-  <header class="flex flex-wrap items-center gap-3">
-    <h1 class="flex-1 text-2xl font-bold">YouTube Transcripts</h1>
-    <!-- YouTube link scraper: copy for the console, or drag the link to the bookmarks bar -->
-    <button class={btnGray} onclick={() => copy(scraper, "scraper")}
-      >{copied === "scraper" ? "Copied ✓" : "Copy link scraper"}</button>
-    <a
-      class="text-sm text-blue-600 hover:underline dark:text-blue-400"
-      href={bookmarklet}
-      title="Drag to your bookmarks bar"
-      onclick={(e) => e.preventDefault()}>YT links ⇲</a
-    >
-  </header>
+<main class="mx-auto my-6 max-w-4xl space-y-6 px-4 font-sans">
+  <h1 class="text-xl font-bold">YT Transcripts</h1>
 
   <section class="space-y-2">
-    <textarea
-      class="{input} w-full"
-      rows="5"
-      bind:value={urlText}
-      placeholder="Channel / playlist / video URLs, pasted any way (spaces, commas, no gaps)"></textarea>
+    <h2 class={heading}>Fetch</h2>
     <div class="flex flex-wrap items-center gap-3">
-      <input
-        type="file"
-        accept=".txt,.csv"
-        class="text-sm"
-        onchange={loadFile}
-      />
-      <label class="text-sm"
-        >Max new videos
-        <input
-          type="number"
-          min="0"
-          class="{input} ml-1 w-20"
-          bind:value={maxNew}
-        />
-      </label>
-      <label class="text-sm"><input type="checkbox" bind:checked={autoSum} /> Summarize new</label>
-      <button class="{btn} inline-flex items-center gap-1.5" onclick={() => startFetch()} disabled={running}
-        >{#if job === "fetch"}{@render spinner()} Fetching…{:else}Fetch{/if}</button
+      <button class="{btn} inline-flex items-center gap-1.5 px-4 py-2 text-base" onclick={() => startFetch(true)} disabled={running}
+        >{#if job === "fetch"}{@render spinner()} Fetching…{:else}Fetch my channels{/if}</button
       >
-      <button class={btn} onclick={() => startFetch(true)} disabled={running}>Fetch my channels</button>
       {#if running}
         <button class={btnGray} onclick={stopFetch}>Stop</button>
       {/if}
+      <label class="text-sm">Max new <input type="number" min="0" class="{input} ml-1 w-16 py-1" bind:value={maxNew} /></label>
+      <label class="text-sm"><input type="checkbox" bind:checked={autoSum} /> Summarize new</label>
     </div>
+    <details>
+      <summary class="cursor-pointer text-sm {muted}">Paste URLs</summary>
+      <div class="mt-2 flex items-start gap-2">
+        <textarea
+          class="{input} flex-1"
+          rows="2"
+          bind:value={urlText}
+          placeholder="Channel / playlist / video URLs, pasted any way"></textarea>
+        <button class={btnSm} onclick={() => startFetch()} disabled={running || !urlText.trim()}>Fetch</button>
+      </div>
+    </details>
     {#if running}
       <p class="flex items-center gap-2 text-sm {muted}">{@render spinner()} Working… {elapsed}</p>
     {/if}
     {#if log.length}
       <div class="relative">
         <button
-          class="absolute right-2 top-2 {muted} hover:text-gray-900 dark:hover:text-gray-100"
+          class="absolute right-2 top-2 {iconBtn}"
           title="Copy log"
           onclick={() => copy(log.map((l) => `${logTime(l)}  ${l.msg}`).join("\n"), "log")}
           ><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -290,39 +275,50 @@
   </section>
 
   <details class="space-y-2">
-    <summary class="cursor-pointer text-sm font-medium">Channels ({channels.length})</summary>
+    <summary class="{heading} cursor-pointer">Channels ({channels.length})</summary>
     <div class="flex items-start gap-2">
       <textarea
         class="{input} flex-1"
-        rows="3"
+        rows="2"
         bind:value={chText}
-        placeholder="Paste one or many channel links / @handles (new lines, spaces, commas)"></textarea>
-      <button class={btn} onclick={addChannels} disabled={!chText.trim()}>Add</button>
+        placeholder="Paste channel links / @handles"></textarea>
+      <button class={btnSm} onclick={addChannels} disabled={!chText.trim()}>Add</button>
     </div>
     {#if chResult}<p class="text-sm {muted}">{chResult}</p>{/if}
     <table class="w-full table-fixed text-sm">
-      <thead class={muted}>
-        <tr><th class="text-left">Channel</th><th class="w-2/5 text-left">Title filter</th><th class="w-10">On</th><th class="w-8"></th></tr>
+      <thead class="text-xs {muted}">
+        <tr><th class="text-left font-normal">Channel</th><th class="w-2/5 text-left font-normal">Title filter</th><th class="w-12 font-normal">On</th><th class="w-8"></th></tr>
       </thead>
       <tbody>
         {#each channels as c (c.url)}
-          <tr>
-            <td class="truncate">
+          <tr class={c.enabled ? "" : "opacity-50"}>
+            <td class="truncate py-0.5">
               {#if c.status === "failed"}<span class="text-red-600" title="Last fetch failed">✗</span>{/if}
               <a class="hover:underline" href={c.url} target="_blank">{c.name || c.url.split("/")[3]}</a>
             </td>
             <td>
               <input
-                class="{input} w-full py-0.5"
+                class="w-full rounded border border-transparent bg-transparent px-1 py-0.5 hover:border-gray-300 focus:border-gray-400 dark:hover:border-gray-600"
                 value={c.title_filter}
                 placeholder="all videos"
                 onchange={(e) => updateChannel(c.url, { title_filter: e.target.value })}
               />
             </td>
             <td class="text-center">
-              <input type="checkbox" checked={!!c.enabled} onchange={(e) => updateChannel(c.url, { enabled: e.target.checked })} />
+              <label class="relative inline-flex cursor-pointer align-middle" title="Include in Fetch my channels">
+                <input type="checkbox" class="peer sr-only" checked={!!c.enabled}
+                  onchange={(e) => updateChannel(c.url, { enabled: e.target.checked })} />
+                <span class="h-5 w-9 rounded-full bg-gray-300 transition peer-checked:bg-blue-600 dark:bg-gray-600 after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-white after:transition peer-checked:after:translate-x-4"></span>
+              </label>
             </td>
-            <td class="text-center"><button title="Remove" onclick={() => removeChannel(c)}>🗑</button></td>
+            <td class="text-center">
+              <button class="{iconBtn} align-middle" title="Remove" onclick={() => removeChannel(c)}
+                ><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                  ><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></svg
+                ></button
+              >
+            </td>
           </tr>
         {/each}
       </tbody>
@@ -330,20 +326,19 @@
   </details>
 
   <section class="space-y-2">
-    <div class="flex flex-wrap items-center gap-3">
+    <h2 class={heading}>Videos</h2>
+    <div class="flex items-center gap-2">
       <input
         type="checkbox"
         title="Select all"
         checked={videos.length > 0 && selected.length === videos.length}
         onchange={toggleAll}
       />
-      <input
-        class="{input} flex-1"
-        placeholder="Search title or channel"
-        bind:value={q}
-        oninput={loadVideos}
-      />
-      <select class={input} bind:value={sortBy}>
+      <input class="{input} min-w-0 flex-1 py-1" placeholder="Search title or channel" bind:value={q} oninput={loadVideos} />
+      <span class="text-sm whitespace-nowrap {muted}">{videos.length}</span>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <select class="{input} py-1" bind:value={sortBy}>
         <option value="newest">Newest</option>
         <option value="oldest">Oldest</option>
         <option value="fetched">Recently fetched</option>
@@ -351,26 +346,21 @@
         <option value="channel">Channel</option>
         <option value="status">Status</option>
       </select>
-      <button class="{btn} inline-flex items-center gap-1.5" onclick={summarize} disabled={running || !selected.length}
-        >{#if job === "summarize"}{@render spinner()} Summarizing…{:else}Summarize {selected.length || ""}{/if}</button
-      >
-      <button class="{btn} inline-flex items-center gap-1.5" onclick={() => copyAll("summaries", "&summaries=true")} disabled={busy === "summaries"}
-        >{#if busy === "summaries"}{@render spinner()}{/if}{copied === "summaries" ? "Copied ✓" : "Copy summaries"}</button
-      >
-      <button class="{btn} inline-flex items-center gap-1.5" onclick={() => copyAll("copy")} disabled={busy === "copy"}
-        >{#if busy === "copy"}{@render spinner()}{/if}{copied === "copy" ? "Copied ✓" : selected.length ? `Copy ${selected.length} selected` : "Copy all filtered"}</button
-      >
-      <a
-        class="text-sm text-blue-600 hover:underline dark:text-blue-400"
-        href={`${exportUrl}&download=true`}>Download</a
-      >
-      <span class="ml-auto"></span>
-      {#if selected.length}
-        <button class="{btn} bg-red-600 hover:bg-red-700" onclick={() => deleteVideos(selected)}
-          >Delete</button
+      {#if selected.length || job === "summarize"}
+        <button class={btnSm} onclick={summarize} disabled={running}
+          >{#if job === "summarize"}{@render spinner()} Summarizing…{:else}Summarize {selected.length}{/if}</button
         >
       {/if}
-      <span class="text-sm {muted}">{videos.length} videos</span>
+      <button class={btnSm} onclick={() => copyAll("summaries", "&summaries=true")} disabled={busy === "summaries"}
+        >{#if busy === "summaries"}{@render spinner()}{/if}{copied === "summaries" ? "Copied ✓" : "Copy summaries"}</button
+      >
+      <button class={btnSm} onclick={() => copyAll("copy")} disabled={busy === "copy"}
+        >{#if busy === "copy"}{@render spinner()}{/if}{copied === "copy" ? "Copied ✓" : selected.length ? `Copy ${selected.length}` : "Copy all"}</button
+      >
+      <a class="text-sm text-blue-600 hover:underline dark:text-blue-400" href={`${exportUrl}&download=true`}>Download</a>
+      {#if selected.length}
+        <button class="{btnSm} ml-auto bg-red-600 hover:bg-red-700" onclick={() => deleteVideos(selected)}>Delete</button>
+      {/if}
     </div>
     <ul class="divide-y divide-gray-200 dark:divide-gray-700">
       {#each sorted as v, i (v.id)}
@@ -445,4 +435,16 @@
       <pre class={box}>{viewText}</pre>
     </section>
   {/if}
+
+  <details class="space-y-2">
+    <summary class="{heading} cursor-pointer">Tools</summary>
+    <div class="flex flex-wrap items-center gap-3 text-sm">
+      <!-- YouTube link scraper: copy for the console, or drag the link to the bookmarks bar -->
+      <button class={btnGray} onclick={() => copy(scraper, "scraper")}
+        >{copied === "scraper" ? "Copied ✓" : "Copy link scraper"}</button>
+      <a class="text-blue-600 hover:underline dark:text-blue-400" href={bookmarklet} title="Drag to your bookmarks bar"
+        onclick={(e) => e.preventDefault()}>YT links bookmarklet ⇲</a>
+      <label>Load URLs from file <input type="file" accept=".txt,.csv" onchange={loadFile} /></label>
+    </div>
+  </details>
 </main>
