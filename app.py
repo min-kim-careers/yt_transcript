@@ -23,7 +23,8 @@ import db
 DELAY = 2                 # seconds between videos
 BACKOFF = [60, 180, 600]  # waits after each consecutive rate limit; then the job stops
 OLD_CHANNELS = Path(__file__).with_name("channels.local.txt")  # imported once into the channels table
-NEWEST_PER_CHANNEL = 10   # "Fetch my channels" only looks at each channel's newest videos
+NEWEST_PER_CHANNEL = 3    # "Fetch my channels" only takes each channel's newest matching videos
+MAX_AGE_DAYS = 7          # ...uploaded in the last this many days
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")      # fine-grained token: Contents read/write on SUMMARIES_REPO only
 SUMMARIES_REPO = os.environ.get("SUMMARIES_REPO", "")  # e.g. me/yt_summaries; each summary run adds one file there
 
@@ -90,11 +91,11 @@ def wait(seconds):
     return job["stop"]
 
 
-def fetch_one(ydl, vid, prefix):
+def fetch_one(ydl, vid, prefix, min_date=""):
     """Fetch and save one video, waiting on rate limits. Returns False if the job should stop."""
     for pause in BACKOFF + [None]:
         try:
-            v = core.fetch_video(ydl, vid)
+            v = core.fetch_video(ydl, vid, min_date)
         except core.RateLimited:
             if pause is None:
                 log("YouTube blocked us repeatedly. Stopped. Try again in an hour.", "error")
@@ -110,6 +111,8 @@ def fetch_one(ydl, vid, prefix):
             count("new")
             if v["status"] == "ok":
                 log(f"Got transcript: {v['title']} {prefix}", "ok")
+            elif v["status"] == "old":
+                log(f"Older than {MAX_AGE_DAYS} days, skipped: {v['title']} {prefix}", "warn")
             else:
                 log(f"{'No captions' if v['status'] == 'no_captions' else 'Unavailable'}: {v['title']} {prefix}", "warn")
         return not wait(DELAY)
@@ -130,6 +133,8 @@ def fetch_all(sources, max_new, newest):
     """sources: (url, title words) pairs. Returns the IDs fetched this run."""
     known = db.known_ids()
     fetched = []
+    # channel runs (newest set) skip videos older than MAX_AGE_DAYS; pasted links don't
+    min_date = time.strftime("%Y%m%d", time.localtime(time.time() - MAX_AGE_DAYS * 86400)) if newest else ""
     with core.new_ydl() as ydl:
         # One URL at a time: list it, fetch its new videos, then the next URL
         for url, words in sources:
@@ -138,7 +143,7 @@ def fetch_all(sources, max_new, newest):
             log(f"Checking {channel_label(url)}" + (f" (titles with: {', '.join(words)})" if words else ""))
             meta = {}
             try:
-                found = core.list_video_ids(ydl, url, newest, words, meta)
+                found = core.list_video_ids(ydl, url, newest, words, meta, min_date)
             except Exception as e:
                 log(f"Couldn't check {channel_label(url)} ({e})", "error")
                 db.update_channel(url, status="failed")  # ignored if not a saved channel
@@ -156,7 +161,7 @@ def fetch_all(sources, max_new, newest):
                 if max_new and len(fetched) >= max_new:
                     log(f"Stopped at your limit of {max_new} new videos", "warn")
                     return fetched
-                ok = fetch_one(ydl, vid, f"({n}/{len(new)})")
+                ok = fetch_one(ydl, vid, f"({n}/{len(new)})", min_date)
                 known.add(vid)
                 fetched.append(vid)
                 if not ok:

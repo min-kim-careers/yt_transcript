@@ -45,7 +45,10 @@ VIDEO_ID_RE = re.compile(r"(?:[?&]v=|youtu\.be/|/shorts/|/live/)([\w-]{11})")
 RATE_LIMIT_SIGNS =("429", "Too Many Requests", "not a bot")
 GONE_SIGNS = ("Private video", "Video unavailable", "has been removed", "members-only")
 
-YDL_OPTS = {"quiet": True, "no_warnings": True, "skip_download": True, "ignore_no_formats_error": True}
+YDL_OPTS = {"quiet": True, "no_warnings": True, "skip_download": True, "ignore_no_formats_error": True,
+            # rough upload dates ("3 days ago") in channel listings, so old videos are skipped unfetched
+            "extractor_args": {"youtubetab": {"approximate_date": [""]}}}
+SCAN_LIMIT = 30  # with a per-channel limit, look at most this far down each listing
 
 
 class RateLimited(Exception):
@@ -88,9 +91,10 @@ def parse_channels(text):
     return list(dict.fromkeys(ok)), bad
 
 
-def list_video_ids(ydl, url, newest=0, words=(), meta=None):
-    """Channel/playlist/video URL -> video IDs (only the first `newest` per list if set; listings are newest first).
-    words: keep only videos whose title contains one of them. meta (dict): gets the channel name.
+def list_video_ids(ydl, url, newest=0, words=(), meta=None, min_date=""):
+    """Channel/playlist/video URL -> video IDs (only the first `newest` matches per list if set; listings are
+    newest first). words: keep only videos whose title contains one of them. min_date ("YYYYMMDD"): stop at
+    older videos (listing dates are rough; undated ones are kept). meta (dict): gets the channel name.
     Only reads the listing, not each video."""
     m = VIDEO_ID_RE.search(url)
     if m and "list=" not in url:  # a single video: ID is in the URL, no request needed
@@ -105,12 +109,16 @@ def list_video_ids(ydl, url, newest=0, words=(), meta=None):
     if "entries" not in info:  # a single video
         return [info["id"]]
     ids = []
-    for e in islice(info["entries"], newest or None):
+    for e in islice(info["entries"], SCAN_LIMIT if newest else None):
         if e.get("ie_key") == "Youtube":
+            if newest and len(ids) >= newest:
+                break
+            if min_date and (e.get("upload_date") or "99999999") < min_date:
+                break  # newest first, so the rest are older too
             if not words or any(w in (e.get("title") or "") for w in words):
                 ids.append(e["id"])
         elif e.get("url"):  # channel tab (Videos / Shorts / Live) -> list it too
-            ids += list_video_ids(ydl, e["url"], newest, words)
+            ids += list_video_ids(ydl, e["url"], newest, words, min_date=min_date)
     return list(dict.fromkeys(ids))  # remove duplicates, keep order
 
 
@@ -191,8 +199,9 @@ def filter_chunks(chunks):
     return "\n".join(parts)
 
 
-def fetch_video(ydl, vid):
-    """Video ID -> dict ready to store. Raises RateLimited if YouTube blocks us."""
+def fetch_video(ydl, vid, min_date=""):
+    """Video ID -> dict ready to store. Raises RateLimited if YouTube blocks us.
+    min_date ("YYYYMMDD"): an older video is stored as "old" without captions."""
     url = f"https://www.youtube.com/watch?v={vid}"
     v = {"id": vid, "url": url, "title": vid, "channel": "", "upload_date": "",
          "lang": "", "status": "", "full_text": "", "filtered_text": ""}
@@ -201,6 +210,9 @@ def fetch_video(ydl, vid):
         d = info.get("upload_date") or ""  # "20261115" -> "2026-11-15"
         v.update(title=info.get("title", vid), channel=info.get("channel", ""),
                  upload_date=f"{d[:4]}-{d[4:6]}-{d[6:]}" if d else "")
+        if min_date and d and d < min_date:
+            v["status"] = "old"
+            return v
         track = pick_track(info)
         if not track:
             v["status"] = "no_captions"

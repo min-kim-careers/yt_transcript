@@ -15,11 +15,11 @@ Without Docker: `uvicorn app:app --reload` + `pnpm dev` in web/ (proxies /api to
 Summaries need `GEMINI_API_KEY` in `.env` (optional `GEMINI_MODELS`, comma-separated, tried in order). Optional `GITHUB_TOKEN` + `SUMMARIES_REPO`: each summary run uploads its summaries as one new UTC-timestamped file to that repo; a job with errors also uploads its log as `..._errors.txt`.
 
 ## API
-POST /api/fetch {text, max_new, summarize} · POST /api/fetch-channels {max_new, summarize} (enabled rows of the `channels` table, newest 10 per channel, optional title filter) · GET/POST/PATCH/DELETE /api/channels · POST /api/summarize {ids} · POST /api/stop · GET /api/status · GET /api/log?limit= (kept across jobs in the `logs` table) · GET /api/videos?q= · DELETE /api/videos?ids= · GET /api/videos/{id} · GET /api/export?q=&ids=&full=&summaries=&download=
+POST /api/fetch {text, max_new, summarize} · POST /api/fetch-channels {max_new, summarize} (enabled rows of the `channels` table, newest 3 title-filter matches per channel, uploaded in the last 7 days; dates from yt-dlp `approximate_date` in the listing, checked exactly on fetch) · GET/POST/PATCH/DELETE /api/channels · POST /api/summarize {ids} · POST /api/stop · GET /api/status · GET /api/log?limit= (kept across jobs in the `logs` table) · GET /api/videos?q= · DELETE /api/videos?ids= · GET /api/videos/{id} · GET /api/export?q=&ids=&full=&summaries=&download=
 
 ## Key behaviour (don't break)
 - Rate limit protection is the top priority: known video IDs (any status) are never re-fetched; 2s delay between videos; backoff 60/180/600s on 429/"not a bot", then stop; only one job runs at a time.
-- Statuses: ok, no_captions, unavailable are stored. Other errors are not stored, so they retry next run.
+- Statuses: ok, no_captions, unavailable, old (channel run, older than MAX_AGE_DAYS; no captions fetched) are stored. Other errors are not stored, so they retry next run.
 - Caption priority: the video's own language (yt-dlp `language`) first, manual then auto (`*-orig`, then plain); then the other of ko/en. Don't trust `-orig` alone: YouTube marks many auto-translations `-orig` too.
 - Filter: 45s chunks, keep keyword/number/ticker hits ±1 chunk, gaps marked `[...]`.
 - Summaries: skip videos already summarized with the current `PROMPT_VERSION`; stop the job if all Gemini models are busy or Google is unreachable.
