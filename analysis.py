@@ -92,10 +92,10 @@ def summarize(text, progress=print):
     for model in GEMINI_MODELS:
         for wait in (0, *BUSY_WAITS):
             if wait:
-                progress(f"{model} busy, retrying in {wait}s")
+                progress(f"Gemini is busy ({model}), retrying in {wait} s…", "warn")
                 time.sleep(wait)
             try:
-                progress(model)
+                progress(f"Summarising with {model}…")
                 return ask(text, model)
             except Busy:
                 pass

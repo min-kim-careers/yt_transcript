@@ -1,4 +1,4 @@
-"""SQLite storage. One file: transcripts.db next to this script. Tables: videos, summaries, channels."""
+"""SQLite storage. One file: transcripts.db next to this script. Tables: videos, summaries, channels, logs."""
 import json
 import os
 import sqlite3
@@ -33,6 +33,26 @@ def init():
     _run("""CREATE TABLE IF NOT EXISTS channels (
         url TEXT PRIMARY KEY, name TEXT DEFAULT '', title_filter TEXT DEFAULT '',
         enabled INTEGER DEFAULT 1, status TEXT DEFAULT '', added_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
+    # Job log, kept across jobs and restarts (only the newest LOG_KEEP lines)
+    _run("""CREATE TABLE IF NOT EXISTS logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, job INTEGER, time REAL, level TEXT, msg TEXT)""")
+
+
+LOG_KEEP = 2000
+
+
+def add_log(job, t, level, msg):
+    _run("INSERT INTO logs (job, time, level, msg) VALUES (?,?,?,?)", (job, t, level, msg))
+
+
+def recent_logs(limit):
+    """The newest `limit` lines, oldest first. Also trims the table to LOG_KEEP lines."""
+    _run("DELETE FROM logs WHERE id <= (SELECT MAX(id) FROM logs) - ?", (LOG_KEEP,))
+    return _run("SELECT * FROM (SELECT * FROM logs ORDER BY id DESC LIMIT ?) ORDER BY id", (limit,))
+
+
+def next_job_id():
+    return (_run("SELECT MAX(job) AS j FROM logs")[0]["j"] or 0) + 1
 
 
 def channels():
