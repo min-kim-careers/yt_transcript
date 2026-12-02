@@ -1,13 +1,22 @@
 <script>
-  import scraper from "./scrape-links.js?raw" // YouTube link scraper, as text
+  // --- UI settings remembered in this browser ---
+  let saved = {}
+  try {
+    saved = JSON.parse(localStorage.getItem("ui")) || {}
+  } catch {}
+  let maxNew = $state(saved.maxNew ?? 50) // cap on new videos per run (0 = no limit)
+  let autoSum = $state(saved.autoSum ?? true) // summarise new videos right after fetching
+  let sortBy = $state(saved.sortBy ?? "fetched") // list order
+  let expanded = $state(saved.expanded ?? {}) // video group key -> true when unfolded
+  let sections = $state(saved.sections ?? {}) // which foldable sections are open
+  $effect(() => {
+    try {
+      localStorage.setItem("ui", JSON.stringify({ maxNew, autoSum, sortBy, expanded, sections }))
+    } catch {}
+  })
 
-  const bookmarklet = "javascript:" + encodeURIComponent(scraper)
   // --- state ---
-  let urlText = $state("") // URLs typed or loaded from file
-  let maxNew = $state(50) // cap on new videos per run (0 = no limit)
-  // summarise new videos right after fetching; remembered in this browser
-  let autoSum = $state(localStorage.getItem("autoSum") !== "false")
-  $effect(() => localStorage.setItem("autoSum", autoSum))
+  let urlText = $state("") // URLs pasted for a manual fetch
   let running = $state(false) // is a job running on the server
   let job = $state("") // which job this page started: "fetch" or "summarize"
   let started = $state(0) // when the running job was first seen (ms)
@@ -20,7 +29,8 @@
   let open = $state(null) // video being viewed, with text
   let viewMode = $state("filtered") // viewer: summary, filtered or full text
   let selected = $state([]) // ids ticked for copying together
-  let sortBy = $state("fetched") // list order
+  let shown = $state(1) // list pages shown: 50 videos each, or 14 fetch days each when grouped
+  let chFilter = $state("") // filter for the channels table
   let channels = $state([]) // saved channels for "Fetch my channels"
   let chText = $state("") // channel links to add
   let chResult = $state("") // result of the last Add
@@ -41,9 +51,17 @@
     status: (a, b) => a.status.localeCompare(b.status) || byDate(a, b),
   }
   const sorted = $derived([...videos].sort(sorters[sortBy]))
+  const days = $derived([...new Set(sorted.map(fetchDay))]) // newest first when grouped
+  const visible = $derived(
+    sortBy === "fetched"
+      ? sorted.filter((v) => days.indexOf(fetchDay(v)) < 14 * shown)
+      : sorted.slice(0, 50 * shown),
+  )
+  const shownChannels = $derived(
+    channels.filter((c) => (c.name + c.url).toLowerCase().includes(chFilter.toLowerCase())),
+  )
 
   // "Recently fetched" groups: day, and day|channel. Folded until clicked.
-  let expanded = $state({}) // group key -> true when unfolded
   const toggle = (key) => (expanded[key] = !expanded[key])
   const chKey = (v) => fetchDay(v) + "|" + v.channel
   // ids in a group; key is a day ("2026-11-16") or a day|channel
@@ -143,10 +161,6 @@
     loadChannels()
   }
 
-  async function loadFile(e) {
-    urlText = await e.target.files[0].text()
-  }
-
   async function view(id) {
     open = await getJson(`/api/videos/${id}`)
     viewMode = open.summary ? "summary" : "filtered"
@@ -211,7 +225,7 @@
     "whitespace-pre-wrap rounded bg-gray-100 p-3 text-sm max-h-96 overflow-auto dark:bg-gray-800"
   const muted = "text-gray-500 dark:text-gray-400"
   const btnSm =
-    "inline-flex items-center gap-1.5 rounded bg-blue-600 px-2.5 py-1 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
+    "inline-flex items-center gap-1.5 rounded bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
   const heading = "border-b border-gray-200 pb-1 text-sm font-semibold uppercase tracking-wide dark:border-gray-700 " + muted
   const iconBtn = muted + " hover:text-gray-900 dark:hover:text-gray-100"
   const logColors = {
@@ -229,11 +243,11 @@
   <span class="inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent"></span>
 {/snippet}
 
-<main class="mx-auto my-6 max-w-4xl space-y-6 px-4 font-sans">
+<main class="mx-auto my-6 max-w-4xl space-y-8 px-4 font-sans">
   <h1 class="text-xl font-bold">YT Transcripts</h1>
 
-  <section class="space-y-2">
-    <h2 class={heading}>Fetch</h2>
+  <section class="space-y-3">
+    <h2 class={heading}>Channels</h2>
     <div class="flex flex-wrap items-center gap-3">
       <button class="{btn} inline-flex items-center gap-1.5 px-4 py-2 text-base" onclick={() => startFetch(true)} disabled={running}
         >{#if job === "fetch"}{@render spinner()} Fetching…{:else}Fetch my channels{/if}</button
@@ -244,89 +258,102 @@
       <label class="text-sm">Max new <input type="number" min="0" class="{input} ml-1 w-16 py-1" bind:value={maxNew} /></label>
       <label class="text-sm"><input type="checkbox" bind:checked={autoSum} /> Summarize new</label>
     </div>
-    <details>
+    <details bind:open={sections.channels}>
+      <summary class="cursor-pointer text-sm {muted}">Manage channels ({channels.length})</summary>
+      <div class="mt-3 space-y-3">
+        <div class="flex items-start gap-2">
+          <textarea class="{input} flex-1" rows="2" bind:value={chText} placeholder="Paste channel links / @handles"></textarea>
+          <button class={btnSm} onclick={addChannels} disabled={!chText.trim()}>Add</button>
+        </div>
+        {#if chResult}<p class="text-sm {muted}">{chResult}</p>{/if}
+        {#if channels.length > 8}
+          <input class="{input} w-full py-1" placeholder="Filter channels" bind:value={chFilter} />
+        {/if}
+        <div class="max-h-80 overflow-auto">
+          <table class="w-full table-fixed text-sm">
+            <thead class="text-xs {muted}">
+              <tr><th class="text-left font-normal">Channel</th><th class="w-2/5 text-left font-normal">Title filter</th><th class="w-12 font-normal">On</th><th class="w-8"></th></tr>
+            </thead>
+            <tbody>
+              {#each shownChannels as c (c.url)}
+                <tr class={c.enabled ? "" : "opacity-50"}>
+                  <td class="truncate py-1.5">
+                    {#if c.status === "failed"}<span class="text-red-600" title="Last fetch failed">✗</span>{/if}
+                    <a class="hover:underline" href={c.url} target="_blank">{c.name || c.url.split("/")[3]}</a>
+                  </td>
+                  <td>
+                    <input
+                      class="w-full rounded border border-transparent bg-transparent px-1 py-0.5 hover:border-gray-300 focus:border-gray-400 dark:hover:border-gray-600"
+                      value={c.title_filter}
+                      placeholder="all videos"
+                      onchange={(e) => updateChannel(c.url, { title_filter: e.target.value })}
+                    />
+                  </td>
+                  <td class="text-center">
+                    <label class="relative inline-flex cursor-pointer align-middle" title="Include in Fetch my channels">
+                      <input type="checkbox" class="peer sr-only" checked={!!c.enabled}
+                        onchange={(e) => updateChannel(c.url, { enabled: e.target.checked })} />
+                      <span class="h-5 w-9 rounded-full bg-gray-300 transition peer-checked:bg-blue-600 dark:bg-gray-600 after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-white after:transition peer-checked:after:translate-x-4"></span>
+                    </label>
+                  </td>
+                  <td class="text-center">
+                    <button class="{iconBtn} align-middle" title="Remove" onclick={() => removeChannel(c)}
+                      ><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                        ><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></svg
+                      ></button
+                    >
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <section class="space-y-3">
+    <h2 class={heading}>Manual</h2>
+    <details bind:open={sections.manual}>
       <summary class="cursor-pointer text-sm {muted}">Paste URLs</summary>
-      <div class="mt-2 flex items-start gap-2">
-        <textarea
-          class="{input} flex-1"
-          rows="2"
-          bind:value={urlText}
-          placeholder="Channel / playlist / video URLs, pasted any way"></textarea>
+      <div class="mt-3 flex items-start gap-2">
+        <textarea class="{input} flex-1" rows="2" bind:value={urlText} placeholder="Channel / playlist / video URLs, pasted any way"></textarea>
         <button class={btnSm} onclick={() => startFetch()} disabled={running || !urlText.trim()}>Fetch</button>
       </div>
     </details>
-    {#if running}
-      <p class="flex items-center gap-2 text-sm {muted}">{@render spinner()} Working… {elapsed}</p>
-    {/if}
-    {#if log.length}
-      <div class="relative">
-        <button
-          class="absolute right-2 top-2 {iconBtn}"
-          title="Copy log"
-          onclick={() => copy(log.map((l) => `${logTime(l)}  ${l.msg}`).join("\n"), "log")}
-          ><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-            >{#if copied === "log"}<path d="M20 6 9 17l-5-5" />{:else}<rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />{/if}</svg
-          ></button
-        >
-        <pre class="{box} pr-8">{#each log as l}<div class={logColors[l.level]}>{logTime(l)}  {l.msg}</div>{/each}</pre>
-      </div>
-    {/if}
   </section>
 
-  <details class="space-y-2">
-    <summary class="{heading} cursor-pointer">Channels ({channels.length})</summary>
-    <div class="flex items-start gap-2">
-      <textarea
-        class="{input} flex-1"
-        rows="2"
-        bind:value={chText}
-        placeholder="Paste channel links / @handles"></textarea>
-      <button class={btnSm} onclick={addChannels} disabled={!chText.trim()}>Add</button>
-    </div>
-    {#if chResult}<p class="text-sm {muted}">{chResult}</p>{/if}
-    <table class="w-full table-fixed text-sm">
-      <thead class="text-xs {muted}">
-        <tr><th class="text-left font-normal">Channel</th><th class="w-2/5 text-left font-normal">Title filter</th><th class="w-12 font-normal">On</th><th class="w-8"></th></tr>
-      </thead>
-      <tbody>
-        {#each channels as c (c.url)}
-          <tr class={c.enabled ? "" : "opacity-50"}>
-            <td class="truncate py-0.5">
-              {#if c.status === "failed"}<span class="text-red-600" title="Last fetch failed">✗</span>{/if}
-              <a class="hover:underline" href={c.url} target="_blank">{c.name || c.url.split("/")[3]}</a>
-            </td>
-            <td>
-              <input
-                class="w-full rounded border border-transparent bg-transparent px-1 py-0.5 hover:border-gray-300 focus:border-gray-400 dark:hover:border-gray-600"
-                value={c.title_filter}
-                placeholder="all videos"
-                onchange={(e) => updateChannel(c.url, { title_filter: e.target.value })}
-              />
-            </td>
-            <td class="text-center">
-              <label class="relative inline-flex cursor-pointer align-middle" title="Include in Fetch my channels">
-                <input type="checkbox" class="peer sr-only" checked={!!c.enabled}
-                  onchange={(e) => updateChannel(c.url, { enabled: e.target.checked })} />
-                <span class="h-5 w-9 rounded-full bg-gray-300 transition peer-checked:bg-blue-600 dark:bg-gray-600 after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-white after:transition peer-checked:after:translate-x-4"></span>
-              </label>
-            </td>
-            <td class="text-center">
-              <button class="{iconBtn} align-middle" title="Remove" onclick={() => removeChannel(c)}
-                ><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                  ><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></svg
-                ></button
-              >
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </details>
+  {#if running || log.length}
+    <section class="space-y-3">
+      <h2 class={heading}>Log</h2>
+      {#if running}
+        <p class="flex items-center gap-2 text-sm {muted}">{@render spinner()} Working… {elapsed}</p>
+      {/if}
+      {#if log.length}
+        <div class="relative">
+          <button
+            class="absolute right-2 top-2 {iconBtn}"
+            title="Copy log"
+            onclick={() => copy(log.map((l) => `${logTime(l)}  ${l.msg}`).join("\n"), "log")}
+            ><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+              >{#if copied === "log"}<path d="M20 6 9 17l-5-5" />{:else}<rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />{/if}</svg
+            ></button
+          >
+          <pre class="{box} pr-8">{#each log as l}<div class={logColors[l.level]}>{logTime(l)}  {l.msg}</div>{/each}</pre>
+        </div>
+      {/if}
+    </section>
+  {/if}
 
-  <section class="space-y-2">
-    <h2 class={heading}>Videos</h2>
+  <section class="space-y-3">
+    <div class="flex items-center justify-between {heading}">
+      <h2>Videos</h2>
+      <button class="text-xs font-normal normal-case tracking-normal hover:underline" onclick={() => ((expanded = {}), (shown = 1))}
+        >Collapse all</button
+      >
+    </div>
     <div class="flex items-center gap-2">
       <input
         type="checkbox"
@@ -334,11 +361,11 @@
         checked={videos.length > 0 && selected.length === videos.length}
         onchange={toggleAll}
       />
-      <input class="{input} min-w-0 flex-1 py-1" placeholder="Search title or channel" bind:value={q} oninput={loadVideos} />
+      <input class="{input} min-w-0 flex-1 py-1" placeholder="Search title or channel" bind:value={q} oninput={() => ((shown = 1), loadVideos())} />
       <span class="text-sm whitespace-nowrap {muted}">{videos.length}</span>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      <select class="{input} py-1" bind:value={sortBy}>
+      <select class="{input} py-1" bind:value={sortBy} onchange={() => (shown = 1)}>
         <option value="newest">Newest</option>
         <option value="oldest">Oldest</option>
         <option value="fetched">Recently fetched</option>
@@ -363,13 +390,13 @@
       {/if}
     </div>
     <ul class="divide-y divide-gray-200 dark:divide-gray-700">
-      {#each sorted as v, i (v.id)}
+      {#each visible as v, i (v.id)}
         {@const grouped = sortBy === "fetched"}
         {@const day = fetchDay(v)}
         {@const ch = chKey(v)}
-        {@const prev = sorted[i - 1]}
+        {@const prev = visible[i - 1]}
         {#if grouped && (!prev || fetchDay(prev) !== day)}
-          <li class="pt-4 pb-1">
+          <li class="pt-5 pb-1.5">
             <input
               type="checkbox"
               class="mr-2"
@@ -382,7 +409,7 @@
           </li>
         {/if}
         {#if grouped && expanded[day] && (!prev || chKey(prev) !== ch)}
-          <li class="pt-2 pl-4">
+          <li class="pt-3 pl-4">
             <input
               type="checkbox"
               class="mr-2"
@@ -395,7 +422,7 @@
           </li>
         {/if}
         {#if !grouped || (expanded[day] && expanded[ch])}
-        <li class="py-1.5 {grouped ? 'pl-8' : ''}">
+        <li class="py-2 {grouped ? 'pl-8' : ''}">
           <input
             type="checkbox"
             class="mr-2"
@@ -414,6 +441,11 @@
         {/if}
       {/each}
     </ul>
+    {#if visible.length < sorted.length}
+      <button class="w-full rounded py-2 text-sm {muted} hover:bg-gray-100 dark:hover:bg-gray-800" onclick={() => shown++}
+        >Show more ({sorted.length - visible.length} hidden)</button
+      >
+    {/if}
   </section>
 
   {#if open}
@@ -435,16 +467,4 @@
       <pre class={box}>{viewText}</pre>
     </section>
   {/if}
-
-  <details class="space-y-2">
-    <summary class="{heading} cursor-pointer">Tools</summary>
-    <div class="flex flex-wrap items-center gap-3 text-sm">
-      <!-- YouTube link scraper: copy for the console, or drag the link to the bookmarks bar -->
-      <button class={btnGray} onclick={() => copy(scraper, "scraper")}
-        >{copied === "scraper" ? "Copied ✓" : "Copy link scraper"}</button>
-      <a class="text-blue-600 hover:underline dark:text-blue-400" href={bookmarklet} title="Drag to your bookmarks bar"
-        onclick={(e) => e.preventDefault()}>YT links bookmarklet ⇲</a>
-      <label>Load URLs from file <input type="file" accept=".txt,.csv" onchange={loadFile} /></label>
-    </div>
-  </details>
 </main>
