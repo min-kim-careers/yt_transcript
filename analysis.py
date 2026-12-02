@@ -10,7 +10,7 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 # Tried in order; the lite model has its own capacity, so it often works when the main one is busy
 GEMINI_MODELS = os.environ.get("GEMINI_MODELS", "gemini-flash-latest,gemini-flash-lite-latest").split(",")
 BUSY_WAITS = (10, 30)  # seconds to wait before retrying a busy model (HTTP 429/503)
-PROMPT_VERSION = 4   # bump after changing the prompt or schema: older summaries count as stale
+PROMPT_VERSION = 5   # bump after changing the prompt or schema: older summaries count as stale
 
 TAGS = ["us-stocks", "kr-stocks", "rates", "inflation", "fx", "bonds", "commodities", "crypto",
         "real-estate", "semiconductors", "ai", "earnings", "macro", "politics", "technical-analysis"]
@@ -24,6 +24,8 @@ SCHEMA = {
     "type": "object",
     "properties": {
         "core_claim": {"type": "string", "maxLength": 400},
+        "key_argument": items(3, chars=250),
+        "would_change_view": items(3),
         "data_cited": items(8),
         "tickers_markets": items(10, chars=40),
         "predictions": items(8),
@@ -31,7 +33,7 @@ SCHEMA = {
         "unsourced_claims": items(3),
         "tags": {"type": "array", "items": {"enum": TAGS}, "maxItems": 5},
     },
-    "required": ["core_claim", "data_cited", "tickers_markets", "predictions",
+    "required": ["core_claim", "key_argument", "would_change_view", "data_cited", "tickers_markets", "predictions",
                  "speaker_actions", "unsourced_claims", "tags"],
 }
 
@@ -45,6 +47,8 @@ RULES = """Rules:
 
 Fields:
 - core_claim: the speaker's main claim, one or two sentences.
+- key_argument: the main reasons the speaker gives for the core claim, up to 3, each one sentence (the causal chain, not the numbers).
+- would_change_view: what the speaker says would prove them wrong or change their view (a level, data release, event). Empty list if they don't say.
 - data_cited: each number used as evidence, with its source as stated, or "no source". A named paper, study, institution, company report or dataset counts as a source.
 - tickers_markets: tickers, indexes, sectors and markets discussed.
 - predictions: each specific prediction with its timeframe, or "no timeframe" if none is given. Empty list if the speaker makes no predictions.
@@ -108,6 +112,8 @@ def to_text(v, s):
     return "\n".join([
         f"{v['channel']} | {v['upload_date']} | {v['title']}",
         f"Core claim: {s.get('core_claim') or 'unclear'}",
+        f"Key argument: {items('key_argument')}",
+        f"Would change their view: {items('would_change_view')}",
         f"Data cited: {items('data_cited')}",
         f"Tickers/markets: {items('tickers_markets')}",
         f"Prediction + timeframe: {items('predictions')}",
