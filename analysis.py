@@ -2,13 +2,16 @@
 otherwise (or if Gemini fails) split it into pieces, summarise each through llama-server, merge. No web or database code."""
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 
 LLM_URL = os.environ.get("LLM_URL", "http://localhost:8080")
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+# Tried in order; the lite model has its own capacity, so it often works when the main one is busy
+GEMINI_MODELS = os.environ.get("GEMINI_MODELS", "gemini-flash-latest,gemini-flash-lite-latest").split(",")
+BUSY_WAITS = (10, 30)  # seconds to wait before retrying a busy model (HTTP 429/503)
 # Per piece, estimated. The estimate runs high (~7.8k real for English), so a piece plus the
 # prompt (~0.5k) and the answer (max 2k) still fits a 16k context. Fewer pieces = fewer, faster calls.
 CHUNK_TOKENS = 10000
@@ -81,6 +84,10 @@ def split(text):
     return pieces
 
 
+class Busy(Exception):
+    """Rate-limited or overloaded: worth retrying later."""
+
+
 def post(url, body, headers, name):
     """POST JSON to an OpenAI-compatible chat endpoint -> (parsed JSON answer, model name)."""
     req = urllib.request.Request(url, data=json.dumps(body).encode(),
@@ -89,6 +96,8 @@ def post(url, body, headers, name):
         with urllib.request.urlopen(req, timeout=900) as r:
             reply = json.load(r)
     except urllib.error.HTTPError as e:  # the server answered with an error, e.g. prompt too long
+        if e.code in (429, 503):
+            raise Busy(f"{name} {e.code}") from e
         raise RuntimeError(f"{name} {e.code}: {e.read().decode(errors='replace')[:300]}") from e
     choice = reply["choices"][0]
     if choice.get("finish_reason") == "length":
@@ -112,26 +121,40 @@ def ask(system, user):
     return post(f"{LLM_URL}/v1/chat/completions", body, {}, "llama-server")
 
 
-def ask_gemini(text):
+def ask_gemini(text, model):
     """Whole transcript in one Gemini request (1M-token context, so no splitting or merging)."""
     body = {
-        "model": GEMINI_MODEL,
+        "model": model,
         "messages": [{"role": "system", "content": WHOLE_PROMPT}, {"role": "user", "content": text}],
         "temperature": 0.2,
         "max_tokens": 8000,         # room for its (low) thinking plus the answer
         "reasoning_effort": "low",  # newer Gemini models can't turn thinking off
         "response_format": response_format(),
     }
-    return post(GEMINI_URL, body, {"Authorization": f"Bearer {GEMINI_API_KEY}"}, "Gemini")
+    return post(GEMINI_URL, body, {"Authorization": f"Bearer {GEMINI_API_KEY}"}, model)
+
+
+def summarize_gemini(text, progress):
+    """Each Gemini model in turn; a busy model is retried after a wait before moving on."""
+    for model in GEMINI_MODELS:
+        for wait in (0, *BUSY_WAITS):
+            if wait:
+                progress(f"{model} busy, retrying in {wait}s")
+                time.sleep(wait)
+            try:
+                progress(model)
+                return ask_gemini(text, model)
+            except Busy:
+                pass
+    raise RuntimeError("all Gemini models busy")
 
 
 def summarize(text, progress=print):
     """Transcript text -> (summary dict, model name). progress(msg) reports each step."""
     if GEMINI_API_KEY:
         try:
-            progress("Gemini")
-            return ask_gemini(text)
-        except Exception as e:  # rate limit, outage, bad answer...: fall back to llama-server
+            return summarize_gemini(text, progress)
+        except Exception as e:  # all busy, outage, bad answer...: fall back to llama-server
             progress(f"Gemini failed ({str(e)[:150]}), using llama-server")
     pieces = split(text)
     if not pieces:

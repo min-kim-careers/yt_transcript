@@ -13,7 +13,7 @@ services:
     environment:
       LLM_URL: http://host.docker.internal:8080   # llama-server running on this machine
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}        # from .env (not committed); empty = llama-server only
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-flash-latest}
+      GEMINI_MODELS: ${GEMINI_MODELS:-gemini-flash-latest,gemini-flash-lite-latest}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

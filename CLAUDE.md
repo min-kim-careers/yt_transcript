@@ -12,7 +12,7 @@ Fetches Korean/English transcripts from YouTube channels/playlists/videos via yt
 ## Run
 docker compose -f compose.dev.yml up -d    # http://localhost:5173, reloads on save
 Without Docker: `uvicorn app:app --reload` + `pnpm dev` in web/ (proxies /api to :8000).
-Summaries use Gemini if `GEMINI_API_KEY` is in `.env` (optional `GEMINI_MODEL`), else llama-server on the host at :8080 (`LLM_URL`); from Docker it must listen on 0.0.0.0.
+Summaries use Gemini if `GEMINI_API_KEY` is in `.env` (optional `GEMINI_MODELS`, tried in order; busy ones retried after 10s and 30s), else llama-server on the host at :8080 (`LLM_URL`); from Docker it must listen on 0.0.0.0.
 
 ## API
 POST /api/fetch {text, max_new} · POST /api/summarize {ids} · POST /api/stop · GET /api/status · GET /api/videos?q= · DELETE /api/videos?ids= · GET /api/videos/{id} · GET /api/export?q=&ids=&full=&summaries=&download=
