@@ -357,10 +357,6 @@
   <section class="space-y-3">
     <h2 class={heading}>Videos</h2>
     <div class="flex items-center gap-2">
-      <input class="{input} min-w-0 flex-1 py-1" placeholder="Search title or channel" bind:value={q} oninput={() => ((shown = 1), loadVideos())} />
-      <span class="text-sm whitespace-nowrap {muted}">{videos.length}</span>
-    </div>
-    <div class="flex flex-wrap items-center gap-2">
       <select class="{input} py-1" bind:value={sortBy} onchange={() => (shown = 1)}>
         <option value="newest">Newest</option>
         <option value="oldest">Oldest</option>
@@ -369,6 +365,10 @@
         <option value="channel">Channel</option>
         <option value="status">Status</option>
       </select>
+      <input class="{input} min-w-0 flex-1 py-1" placeholder="Search title or channel" bind:value={q} oninput={() => ((shown = 1), loadVideos())} />
+      <span class="text-sm whitespace-nowrap {muted}">{videos.length}</span>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
       {#if selected.length || job === "summarize"}
         <button class={btnSm} onclick={summarize} disabled={running}
           >{#if job === "summarize"}{@render spinner()} Summarizing…{:else}Summarize {selected.length}{/if}</button
@@ -385,18 +385,20 @@
         <button class="{btnSm} ml-auto bg-red-600 hover:bg-red-700" onclick={() => deleteVideos(selected)}>Delete</button>
       {/if}
     </div>
-    <label class="flex items-center gap-2 text-sm">
-      <input type="checkbox" checked={videos.length > 0 && selected.length === videos.length} onchange={toggleAll} />
-      Select all{selected.length ? ` (${selected.length} selected)` : ""}
-    </label>
     <ul class="divide-y divide-gray-200 dark:divide-gray-700">
+      <li class="py-2.5">
+        <label class="text-sm {muted}">
+          <input type="checkbox" class="mr-2" checked={videos.length > 0 && selected.length === videos.length} onchange={toggleAll} />
+          Select all{selected.length ? ` (${selected.length} selected)` : ""}
+        </label>
+      </li>
       {#each visible as v, i (v.id)}
         {@const grouped = sortBy === "fetched"}
         {@const day = fetchDay(v)}
         {@const ch = chKey(v)}
         {@const prev = visible[i - 1]}
         {#if grouped && (!prev || fetchDay(prev) !== day)}
-          <li class="pt-5 pb-1.5">
+          <li class="py-2.5">
             <input
               type="checkbox"
               class="mr-2"
@@ -409,7 +411,7 @@
           </li>
         {/if}
         {#if grouped && expanded[day] && (!prev || chKey(prev) !== ch)}
-          <li class="pt-3 pl-4">
+          <li class="py-2.5 pl-4">
             <input
               type="checkbox"
               class="mr-2"
