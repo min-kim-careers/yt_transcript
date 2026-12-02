@@ -26,7 +26,7 @@ cd web && pnpm install && pnpm dev         # UI on http://localhost:5173
 
 Try a small "Max new videos" first.
 
-Optional: add your own filter keywords to `keywords.local.txt` (one per line, `#` for comments; not committed). Restart the API after editing.
+Filter keywords live in `keywords.local.txt` (one per line, `#` for comments; not committed). Without it, only numbers with units are matched. Restart the API after editing.
 
 ## Disclaimer
 
