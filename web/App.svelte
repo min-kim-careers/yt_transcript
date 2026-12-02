@@ -244,7 +244,13 @@
 {/snippet}
 
 <main class="mx-auto my-6 max-w-4xl space-y-8 px-4 font-sans">
-  <h1 class="text-xl font-bold">YT Transcripts</h1>
+  <div class="flex items-center justify-between">
+    <h1 class="text-xl font-bold">YT Transcripts</h1>
+    <!-- folds every section and video group; settings like Max new stay -->
+    <button class="text-sm {muted} hover:underline" onclick={() => ((sections = {}), (expanded = {}), (shown = 1))}
+      >Collapse all</button
+    >
+  </div>
 
   <section class="space-y-3">
     <h2 class={heading}>Channels</h2>
@@ -348,19 +354,8 @@
   {/if}
 
   <section class="space-y-3">
-    <div class="flex items-center justify-between {heading}">
-      <h2>Videos</h2>
-      <button class="text-xs font-normal normal-case tracking-normal hover:underline" onclick={() => ((expanded = {}), (shown = 1))}
-        >Collapse all</button
-      >
-    </div>
+    <h2 class={heading}>Videos</h2>
     <div class="flex items-center gap-2">
-      <input
-        type="checkbox"
-        title="Select all"
-        checked={videos.length > 0 && selected.length === videos.length}
-        onchange={toggleAll}
-      />
       <input class="{input} min-w-0 flex-1 py-1" placeholder="Search title or channel" bind:value={q} oninput={() => ((shown = 1), loadVideos())} />
       <span class="text-sm whitespace-nowrap {muted}">{videos.length}</span>
     </div>
@@ -389,6 +384,10 @@
         <button class="{btnSm} ml-auto bg-red-600 hover:bg-red-700" onclick={() => deleteVideos(selected)}>Delete</button>
       {/if}
     </div>
+    <label class="flex items-center gap-2 text-sm">
+      <input type="checkbox" checked={videos.length > 0 && selected.length === videos.length} onchange={toggleAll} />
+      Select all{selected.length ? ` (${selected.length} selected)` : ""}
+    </label>
     <ul class="divide-y divide-gray-200 dark:divide-gray-700">
       {#each visible as v, i (v.id)}
         {@const grouped = sortBy === "fetched"}
