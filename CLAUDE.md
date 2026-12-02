@@ -15,7 +15,7 @@ Without Docker: `uvicorn app:app --reload` + `pnpm dev` in web/ (proxies /api to
 Summaries need `GEMINI_API_KEY` in `.env` (optional `GEMINI_MODELS`, comma-separated, tried in order).
 
 ## API
-POST /api/fetch {text, max_new} · POST /api/summarize {ids} · POST /api/stop · GET /api/status · GET /api/videos?q= · DELETE /api/videos?ids= · GET /api/videos/{id} · GET /api/export?q=&ids=&full=&summaries=&download=
+POST /api/fetch {text, max_new, summarize} · POST /api/fetch-channels {max_new, summarize} (URLs from gitignored `channels.local.txt`, newest 10 per channel) · POST /api/summarize {ids} · POST /api/stop · GET /api/status · GET /api/videos?q= · DELETE /api/videos?ids= · GET /api/videos/{id} · GET /api/export?q=&ids=&full=&summaries=&download=
 
 ## Key behaviour (don't break)
 - Rate limit protection is the top priority: known video IDs (any status) are never re-fetched; 2s delay between videos; backoff 60/180/600s on 429/"not a bot", then stop; only one job runs at a time.

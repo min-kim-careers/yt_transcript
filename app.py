@@ -18,6 +18,8 @@ import db
 
 DELAY = 2                 # seconds between videos
 BACKOFF = [60, 180, 600]  # waits after each consecutive rate limit; then the job stops
+CHANNELS = Path(__file__).with_name("channels.local.txt")  # your channel list, kept out of git
+NEWEST_PER_CHANNEL = 10   # "Fetch my channels" only looks at each channel's newest videos
 
 app = FastAPI()
 db.init()
@@ -59,73 +61,88 @@ def fetch_one(ydl, vid, prefix):
         return not wait(DELAY)
 
 
-def run_job(urls, max_new):
+def run_job(urls, max_new, summarize=False, newest=0):
+    """Fetch new videos from each URL, then (if asked) summarise the ones just fetched."""
     try:
-        known = db.known_ids()
-        done = 0
-        with core.new_ydl() as ydl:
-            # One URL at a time: list it, fetch its new videos, then the next URL
-            for url in urls:
-                if job["stop"]:
-                    return
-                log(f"Listing {url}")
-                try:
-                    found = core.list_video_ids(ydl, url)
-                except Exception as e:
-                    log(f"  failed: {e}", "error")
-                    continue
-                new = [i for i in found if i not in known]
-                if len(found) == 1 and not new:  # a single video link we already have
-                    v = db.get(found[0])
-                    log(f"  already fetched: {v['channel']} · {v['title']}", "warn")
-                else:
-                    log(f"  {len(found)} videos, {len(new)} new", "info" if new else "warn")
-                for n, vid in enumerate(new, 1):
-                    if max_new and done >= max_new:
-                        log(f"Reached max {max_new} new videos")
-                        return
-                    if not fetch_one(ydl, vid, f"[{n}/{len(new)}]"):
-                        return
-                    known.add(vid)
-                    done += 1
+        fetched = fetch_all(urls, max_new, newest)
+        if summarize and fetched and not job["stop"]:
+            log(f"Summarizing {len(fetched)} new video(s)")
+            summarize_all(fetched)
     finally:
         log("Done")
         job["running"] = False
+
+
+def fetch_all(urls, max_new, newest):
+    """Returns the IDs fetched this run."""
+    known = db.known_ids()
+    fetched = []
+    with core.new_ydl() as ydl:
+        # One URL at a time: list it, fetch its new videos, then the next URL
+        for url in urls:
+            if job["stop"]:
+                break
+            log(f"Listing {url}")
+            try:
+                found = core.list_video_ids(ydl, url, newest)
+            except Exception as e:
+                log(f"  failed: {e}", "error")
+                continue
+            new = [i for i in found if i not in known]
+            if len(found) == 1 and not new:  # a single video link we already have
+                v = db.get(found[0])
+                log(f"  already fetched: {v['channel']} · {v['title']}", "warn")
+            else:
+                log(f"  {len(found)} videos, {len(new)} new", "info" if new else "warn")
+            for n, vid in enumerate(new, 1):
+                if max_new and len(fetched) >= max_new:
+                    log(f"Reached max {max_new} new videos")
+                    return fetched
+                ok = fetch_one(ydl, vid, f"[{n}/{len(new)}]")
+                known.add(vid)
+                fetched.append(vid)
+                if not ok:
+                    return fetched
+    return fetched
 
 
 def run_summaries(ids):
-    """Summarise each video with Gemini, skipping ones already done with this prompt."""
     try:
-        if not analysis.GEMINI_API_KEY:
-            log("GEMINI_API_KEY not set (add it to .env)", "error")
-            return
-        for n, vid in enumerate(ids, 1):
-            if job["stop"]:
-                return
-            v, prefix = db.get(vid), f"[{n}/{len(ids)}]"
-            if not v or v["status"] != "ok":
-                continue
-            old = db.get_summary(vid)
-            if old and old["prompt_version"] == analysis.PROMPT_VERSION:
-                log(f"{prefix} {v['title']} -> already summarized", "warn")
-                continue
-            if not v["full_text"]:
-                log(f"{prefix} {v['title']} -> no transcript to summarize", "warn")
-                continue
-            log(f"{prefix} {v['channel']} · {v['title']}")
-            try:
-                summary, model = analysis.summarize(v["full_text"], lambda msg: log(f"{prefix}   {msg}"))
-            except (analysis.Busy, urllib.error.URLError) as e:  # next videos would fail the same way
-                log(f"Stopped: {getattr(e, 'reason', e)}", "error")
-                return
-            except Exception as e:
-                log(f"{prefix} error: {e}", "error")
-                continue
-            db.save_summary(vid, summary, model, analysis.PROMPT_VERSION)  # saved right away
-            log(f"{prefix} summarized", "ok")
+        summarize_all(ids)
     finally:
         log("Done")
         job["running"] = False
+
+
+def summarize_all(ids):
+    """Summarise each video with Gemini, skipping ones already done with this prompt."""
+    if not analysis.GEMINI_API_KEY:
+        log("GEMINI_API_KEY not set (add it to .env)", "error")
+        return
+    for n, vid in enumerate(ids, 1):
+        if job["stop"]:
+            return
+        v, prefix = db.get(vid), f"[{n}/{len(ids)}]"
+        if not v or v["status"] != "ok":
+            continue
+        old = db.get_summary(vid)
+        if old and old["prompt_version"] == analysis.PROMPT_VERSION:
+            log(f"{prefix} {v['title']} -> already summarized", "warn")
+            continue
+        if not v["full_text"]:
+            log(f"{prefix} {v['title']} -> no transcript to summarize", "warn")
+            continue
+        log(f"{prefix} {v['channel']} · {v['title']}")
+        try:
+            summary, model = analysis.summarize(v["full_text"], lambda msg: log(f"{prefix}   {msg}"))
+        except (analysis.Busy, urllib.error.URLError) as e:  # next videos would fail the same way
+            log(f"Stopped: {getattr(e, 'reason', e)}", "error")
+            return
+        except Exception as e:
+            log(f"{prefix} error: {e}", "error")
+            continue
+        db.save_summary(vid, summary, model, analysis.PROMPT_VERSION)  # saved right away
+        log(f"{prefix} summarized", "ok")
 
 
 def start(target, *args):
@@ -138,8 +155,9 @@ def start(target, *args):
 
 
 class FetchRequest(BaseModel):
-    text: str         # any text containing URLs
-    max_new: int = 0  # 0 = no limit
+    text: str = ""           # any text containing URLs
+    max_new: int = 0         # 0 = no limit
+    summarize: bool = False  # summarise the new videos afterwards
 
 
 @app.post("/api/fetch")
@@ -147,7 +165,19 @@ def start_fetch(req: FetchRequest):
     urls = core.parse_urls(req.text)
     if not urls:
         raise HTTPException(400, "No URLs found")
-    return start(run_job, urls, req.max_new)
+    return start(run_job, urls, req.max_new, req.summarize)
+
+
+@app.post("/api/fetch-channels")
+def start_fetch_channels(req: FetchRequest):
+    """Like /api/fetch, but for the URLs in channels.local.txt (read fresh each time)."""
+    if not CHANNELS.exists():
+        raise HTTPException(400, "channels.local.txt not found (one channel URL per line)")
+    text = "\n".join(l for l in CHANNELS.read_text(encoding="utf-8").splitlines() if not l.strip().startswith("#"))
+    urls = core.parse_urls(text)
+    if not urls:
+        raise HTTPException(400, "No URLs in channels.local.txt")
+    return start(run_job, urls, req.max_new, req.summarize, NEWEST_PER_CHANNEL)
 
 
 class SummarizeRequest(BaseModel):

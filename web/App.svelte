@@ -5,6 +5,9 @@
   // --- state ---
   let urlText = $state("") // URLs typed or loaded from file
   let maxNew = $state(50) // cap on new videos per run (0 = no limit)
+  // summarise new videos right after fetching; remembered in this browser
+  let autoSum = $state(localStorage.getItem("autoSum") !== "false")
+  $effect(() => localStorage.setItem("autoSum", autoSum))
   let running = $state(false) // is a job running on the server
   let job = $state("") // which job this page started: "fetch" or "summarize"
   let started = $state(0) // when the running job was first seen (ms)
@@ -99,11 +102,12 @@
     await fetch("/api/stop", { method: "POST" })
   }
 
-  async function startFetch() {
-    const res = await fetch("/api/fetch", {
+  // fetch the pasted URLs, or (channels=true) the ones in channels.local.txt on the server
+  async function startFetch(channels = false) {
+    const res = await fetch(channels ? "/api/fetch-channels" : "/api/fetch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: urlText, max_new: maxNew || 0 }),
+      body: JSON.stringify({ text: urlText, max_new: maxNew || 0, summarize: autoSum }),
     })
     if (!res.ok) return alert((await res.json()).detail)
     job = "fetch"
@@ -225,9 +229,11 @@
           bind:value={maxNew}
         />
       </label>
-      <button class="{btn} inline-flex items-center gap-1.5" onclick={startFetch} disabled={running}
+      <label class="text-sm"><input type="checkbox" bind:checked={autoSum} /> Summarize new</label>
+      <button class="{btn} inline-flex items-center gap-1.5" onclick={() => startFetch()} disabled={running}
         >{#if job === "fetch"}{@render spinner()} Fetching…{:else}Fetch{/if}</button
       >
+      <button class={btn} onclick={() => startFetch(true)} disabled={running}>Fetch my channels</button>
       {#if running}
         <button class={btnGray} onclick={stopFetch}>Stop</button>
       {/if}

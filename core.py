@@ -1,6 +1,7 @@
 """YouTube logic only: list channel videos, fetch captions, parse, filter. No web or database code."""
 import json
 import re
+from itertools import islice
 from pathlib import Path
 
 import yt_dlp
@@ -69,8 +70,9 @@ def _raise_if_rate_limited(e):
         raise RateLimited(str(e)) from e
 
 
-def list_video_ids(ydl, url):
-    """Channel/playlist/video URL -> video IDs. Only reads the listing, not each video."""
+def list_video_ids(ydl, url, newest=0):
+    """Channel/playlist/video URL -> video IDs (only the first `newest` per list if set; listings are newest first).
+    Only reads the listing, not each video."""
     m = VIDEO_ID_RE.search(url)
     if m and "list=" not in url:  # a single video: ID is in the URL, no request needed
         return [m.group(1)]
@@ -82,11 +84,11 @@ def list_video_ids(ydl, url):
     if "entries" not in info:  # a single video
         return [info["id"]]
     ids = []
-    for e in info["entries"]:
+    for e in islice(info["entries"], newest or None):
         if e.get("ie_key") == "Youtube":
             ids.append(e["id"])
         elif e.get("url"):  # channel tab (Videos / Shorts / Live) -> list it too
-            ids += list_video_ids(ydl, e["url"])
+            ids += list_video_ids(ydl, e["url"], newest)
     return list(dict.fromkeys(ids))  # remove duplicates, keep order
 
 
