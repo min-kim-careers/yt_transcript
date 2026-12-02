@@ -9,14 +9,11 @@ LANGS = ("ko", "en")
 CHUNK_SECONDS = 45  # transcript is split into chunks of this length
 CONTEXT = 1         # keep this many chunks before/after each matching chunk
 
-# Korean: matched anywhere, since particles attach to words (주식이, 금리는)
-KO_KEYWORDS = []
-# English: any case, must start a word ("stock" matches "stocks", but "rate" doesn't match "separate")
-EN_KEYWORDS = []
-# Acronyms/tickers: exact case, whole word ("AI" and "AI가" match, "said" doesn't)
-ACRONYMS = []
-
-# Optional personal keywords, one per line, kept out of git: Korean -> KO, all caps/&/digits -> ACRONYMS, else EN
+# Filter keywords come from keywords.local.txt (one per line, # for comments; kept out of git):
+#   Korean -> matched anywhere, since particles attach to words
+#   ALL CAPS, "&" or digits -> ticker/acronym: exact case, whole word ("AI" and "AI가" match, "said" doesn't)
+#   anything else -> English: any case, must start a word ("bond" matches "bonds")
+KO_KEYWORDS, EN_KEYWORDS, ACRONYMS = [], [], []
 LOCAL_KEYWORDS = Path(__file__).with_name("keywords.local.txt")
 if LOCAL_KEYWORDS.exists():
     for word in LOCAL_KEYWORDS.read_text(encoding="utf-8").splitlines():
@@ -24,19 +21,23 @@ if LOCAL_KEYWORDS.exists():
         if not word or word.startswith("#"):
             continue
         if re.search("[가-힣]", word):
-            KO_KEYWORDS.append(word)
+            KO_KEYWORDS.append(re.escape(word))
         elif word.isupper() or re.search(r"[&\d]", word):
-            ACRONYMS.append(word)
+            ACRONYMS.append(re.escape(word))
         else:
             EN_KEYWORDS.append(re.escape(word))
 
 NOT_AFTER_LETTER = r"(?<![A-Za-z])"
-KO_RE = re.compile("|".join(map(re.escape, KO_KEYWORDS)))
-EN_RE = re.compile(NOT_AFTER_LETTER + "(" + "|".join(EN_KEYWORDS) + ")", re.IGNORECASE)
-ACRONYM_RE = re.compile(NOT_AFTER_LETTER + "(" + "|".join(map(re.escape, ACRONYMS)) + ")(?![A-Za-z])")
+HIT_RES = []  # empty keyword lists are skipped: an empty pattern would match everything
+if KO_KEYWORDS:
+    HIT_RES.append(re.compile("|".join(KO_KEYWORDS)))
+if EN_KEYWORDS:
+    HIT_RES.append(re.compile(NOT_AFTER_LETTER + "(" + "|".join(EN_KEYWORDS) + ")", re.IGNORECASE))
+if ACRONYMS:
+    HIT_RES.append(re.compile(NOT_AFTER_LETTER + "(" + "|".join(ACRONYMS) + ")(?![A-Za-z])"))
 # numbers with units (3%, 5조, 100달러, $54), 6-digit Korean stock codes
 NUMBER_RE = re.compile(r"\d+(\.\d+)?\s*(%|퍼센트|프로|bp|원|달러|조|억|만|배|포인트)|\$\d|\b\d{6}\b")
-HIT_RES = (KO_RE, EN_RE, ACRONYM_RE, NUMBER_RE)
+HIT_RES.append(NUMBER_RE)
 
 VIDEO_ID_RE = re.compile(r"(?:[?&]v=|youtu\.be/|/shorts/|/live/)([\w-]{11})")
 
