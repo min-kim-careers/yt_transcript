@@ -253,81 +253,82 @@
   </div>
 
   <section class="space-y-3">
-    <h2 class={heading}>Channels</h2>
+    <h2 class={heading}>Fetch</h2>
     <div class="flex flex-wrap items-center gap-3">
-      <button class="{btn} inline-flex items-center gap-1.5 px-4 py-2 text-base" onclick={() => startFetch(true)} disabled={running}
-        >{#if job === "fetch"}{@render spinner()} Fetching…{:else}Fetch my channels{/if}</button
-      >
+      <label class="text-sm">Max new <input type="number" min="0" class="{input} ml-1 w-16 py-1" bind:value={maxNew} /></label>
+      <label class="text-sm"><input type="checkbox" bind:checked={autoSum} /> Summarize new</label>
       {#if running}
         <button class={btnGray} onclick={stopFetch}>Stop</button>
       {/if}
-      <label class="text-sm">Max new <input type="number" min="0" class="{input} ml-1 w-16 py-1" bind:value={maxNew} /></label>
-      <label class="text-sm"><input type="checkbox" bind:checked={autoSum} /> Summarize new</label>
     </div>
-    <details bind:open={sections.channels}>
-      <summary class="cursor-pointer text-sm {muted}">Manage channels ({channels.length})</summary>
-      <div class="mt-3 space-y-3">
+    <div class="grid items-start gap-3 md:grid-cols-2">
+      <div class="rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-3 dark:border-gray-700 dark:bg-gray-800/50">
+        <h3 class="text-sm font-medium">My channels</h3>
+        <button class="{btn} inline-flex items-center gap-1.5 px-4 py-2 text-base" onclick={() => startFetch(true)} disabled={running}
+          >{#if job === "fetch"}{@render spinner()} Fetching…{:else}Fetch my channels{/if}</button
+        >
+        <details bind:open={sections.channels}>
+          <summary class="cursor-pointer text-sm {muted}">Manage channels ({channels.length})</summary>
+          <div class="mt-3 space-y-3">
+            <div class="flex items-start gap-2">
+              <textarea class="{input} flex-1" rows="2" bind:value={chText} placeholder="Paste channel links / @handles"></textarea>
+              <button class={btnSm} onclick={addChannels} disabled={!chText.trim()}>Add</button>
+            </div>
+            {#if chResult}<p class="text-sm {muted}">{chResult}</p>{/if}
+            {#if channels.length > 8}
+              <input class="{input} w-full py-1" placeholder="Filter channels" bind:value={chFilter} />
+            {/if}
+            <div class="max-h-80 overflow-auto">
+              <table class="w-full table-fixed text-sm">
+                <thead class="text-xs {muted}">
+                  <tr><th class="text-left font-normal">Channel</th><th class="w-2/5 text-left font-normal">Title filter</th><th class="w-12 font-normal">On</th><th class="w-8"></th></tr>
+                </thead>
+                <tbody>
+                  {#each shownChannels as c (c.url)}
+                    <tr class={c.enabled ? "" : "opacity-50"}>
+                      <td class="truncate py-1.5">
+                        {#if c.status === "failed"}<span class="text-red-600" title="Last fetch failed">✗</span>{/if}
+                        <a class="hover:underline" href={c.url} target="_blank">{c.name || c.url.split("/")[3]}</a>
+                      </td>
+                      <td>
+                        <input
+                          class="w-full rounded border border-transparent bg-transparent px-1 py-0.5 hover:border-gray-300 focus:border-gray-400 dark:hover:border-gray-600"
+                          value={c.title_filter}
+                          placeholder="all videos"
+                          onchange={(e) => updateChannel(c.url, { title_filter: e.target.value })}
+                        />
+                      </td>
+                      <td class="text-center">
+                        <label class="relative inline-flex cursor-pointer align-middle" title="Include in Fetch my channels">
+                          <input type="checkbox" class="peer sr-only" checked={!!c.enabled}
+                            onchange={(e) => updateChannel(c.url, { enabled: e.target.checked })} />
+                          <span class="h-5 w-9 rounded-full bg-gray-300 transition peer-checked:bg-blue-600 dark:bg-gray-600 after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-white after:transition peer-checked:after:translate-x-4"></span>
+                        </label>
+                      </td>
+                      <td class="text-center">
+                        <button class="{iconBtn} align-middle" title="Remove" onclick={() => removeChannel(c)}
+                          ><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                            ><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></svg
+                          ></button
+                        >
+                      </td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+      </div>
+      <div class="rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-3 dark:border-gray-700 dark:bg-gray-800/50">
+        <h3 class="text-sm font-medium">Paste URLs</h3>
         <div class="flex items-start gap-2">
-          <textarea class="{input} flex-1" rows="2" bind:value={chText} placeholder="Paste channel links / @handles"></textarea>
-          <button class={btnSm} onclick={addChannels} disabled={!chText.trim()}>Add</button>
-        </div>
-        {#if chResult}<p class="text-sm {muted}">{chResult}</p>{/if}
-        {#if channels.length > 8}
-          <input class="{input} w-full py-1" placeholder="Filter channels" bind:value={chFilter} />
-        {/if}
-        <div class="max-h-80 overflow-auto">
-          <table class="w-full table-fixed text-sm">
-            <thead class="text-xs {muted}">
-              <tr><th class="text-left font-normal">Channel</th><th class="w-2/5 text-left font-normal">Title filter</th><th class="w-12 font-normal">On</th><th class="w-8"></th></tr>
-            </thead>
-            <tbody>
-              {#each shownChannels as c (c.url)}
-                <tr class={c.enabled ? "" : "opacity-50"}>
-                  <td class="truncate py-1.5">
-                    {#if c.status === "failed"}<span class="text-red-600" title="Last fetch failed">✗</span>{/if}
-                    <a class="hover:underline" href={c.url} target="_blank">{c.name || c.url.split("/")[3]}</a>
-                  </td>
-                  <td>
-                    <input
-                      class="w-full rounded border border-transparent bg-transparent px-1 py-0.5 hover:border-gray-300 focus:border-gray-400 dark:hover:border-gray-600"
-                      value={c.title_filter}
-                      placeholder="all videos"
-                      onchange={(e) => updateChannel(c.url, { title_filter: e.target.value })}
-                    />
-                  </td>
-                  <td class="text-center">
-                    <label class="relative inline-flex cursor-pointer align-middle" title="Include in Fetch my channels">
-                      <input type="checkbox" class="peer sr-only" checked={!!c.enabled}
-                        onchange={(e) => updateChannel(c.url, { enabled: e.target.checked })} />
-                      <span class="h-5 w-9 rounded-full bg-gray-300 transition peer-checked:bg-blue-600 dark:bg-gray-600 after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-white after:transition peer-checked:after:translate-x-4"></span>
-                    </label>
-                  </td>
-                  <td class="text-center">
-                    <button class="{iconBtn} align-middle" title="Remove" onclick={() => removeChannel(c)}
-                      ><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                        ><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></svg
-                      ></button
-                    >
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
+          <textarea class="{input} flex-1" rows="2" bind:value={urlText} placeholder="Channel / playlist / video URLs, any format"></textarea>
+          <button class={btnSm} onclick={() => startFetch()} disabled={running || !urlText.trim()}>Fetch</button>
         </div>
       </div>
-    </details>
-  </section>
-
-  <section class="space-y-3">
-    <h2 class={heading}>Manual</h2>
-    <details bind:open={sections.manual}>
-      <summary class="cursor-pointer text-sm {muted}">Paste URLs</summary>
-      <div class="mt-3 flex items-start gap-2">
-        <textarea class="{input} flex-1" rows="2" bind:value={urlText} placeholder="Channel / playlist / video URLs, pasted any way"></textarea>
-        <button class={btnSm} onclick={() => startFetch()} disabled={running || !urlText.trim()}>Fetch</button>
-      </div>
-    </details>
+    </div>
   </section>
 
   {#if running || log.length}
