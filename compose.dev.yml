@@ -12,6 +12,8 @@ services:
     # no ports: only reached by web, via the Docker network (http://api:8000)
     environment:
       LLM_URL: http://host.docker.internal:8080   # llama-server running on this machine
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}        # from .env (not committed); empty = llama-server only
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-flash-latest}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

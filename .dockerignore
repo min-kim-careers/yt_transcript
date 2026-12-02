@@ -5,3 +5,4 @@ data
 *.db
 __pycache__
 web/.pnpm-store
+.env

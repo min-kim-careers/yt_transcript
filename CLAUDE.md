@@ -4,7 +4,7 @@ Fetches Korean/English transcripts from YouTube channels/playlists/videos via yt
 
 ## Structure
 - `core.py`: YouTube logic only (list videos, pick captions, parse json3/vtt, chunk, keyword filter). No web/DB code.
-- `analysis.py`: LLM logic only (split filtered text into ~5k-token pieces at line breaks, summarise each via llama-server's OpenAI API with a JSON schema, merge, format the template). No web/DB code. `PROMPT_VERSION`: bump after changing the prompt/schema.
+- `analysis.py`: LLM logic only. If `GEMINI_API_KEY` is set: whole video in one Gemini call (OpenAI-compatible API, JSON schema); on any Gemini error it falls back to llama-server: split filtered text into pieces at line breaks, summarise each with a JSON schema, merge. Formats the template. No web/DB code. `PROMPT_VERSION`: bump after changing the prompt/schema.
 - `db.py`: SQLite (`transcripts.db`; tables `videos` and `summaries`, one summary per video).
 - `app.py`: FastAPI server. One background job at a time (fetch or summarize). Serves `web/dist` at `/` if built.
 - `web/`: Svelte 5 (runes) + Vite + Tailwind v4. Flat: `App.svelte`, `main.js`, `app.css`, `index.html`.
@@ -12,7 +12,7 @@ Fetches Korean/English transcripts from YouTube channels/playlists/videos via yt
 ## Run
 docker compose -f compose.dev.yml up -d    # http://localhost:5173, reloads on save
 Without Docker: `uvicorn app:app --reload` + `pnpm dev` in web/ (proxies /api to :8000).
-Summaries need llama-server on the host at :8080 (`LLM_URL`); from Docker it must listen on 0.0.0.0.
+Summaries use Gemini if `GEMINI_API_KEY` is in `.env` (optional `GEMINI_MODEL`), else llama-server on the host at :8080 (`LLM_URL`); from Docker it must listen on 0.0.0.0.
 
 ## API
 POST /api/fetch {text, max_new} · POST /api/summarize {ids} · POST /api/stop · GET /api/status · GET /api/videos?q= · DELETE /api/videos?ids= · GET /api/videos/{id} · GET /api/export?q=&ids=&full=&summaries=&download=
