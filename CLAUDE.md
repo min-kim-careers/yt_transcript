@@ -4,7 +4,7 @@ Fetches Korean/English transcripts from YouTube channels/playlists/videos via yt
 
 ## Structure
 - `core.py`: YouTube logic only (list videos, pick captions, parse json3/vtt, chunk, keyword filter). No web/DB code.
-- `analysis.py`: LLM logic only. Whole video in one Gemini call (OpenAI-compatible API, JSON schema); busy models (429/503) retried after 10s and 30s, then the next model in `GEMINI_MODELS`. Formats the template. No web/DB code. `PROMPT_VERSION`: bump after changing the prompt/schema.
+- `analysis.py`: LLM logic only. Whole video (full transcript, not the filtered text) in one Gemini call (OpenAI-compatible API, JSON schema); busy models (429/503) retried after 10s and 30s, then the next model in `GEMINI_MODELS`. Formats the template. No web/DB code. `PROMPT_VERSION`: bump after changing the prompt/schema.
 - `db.py`: SQLite (`transcripts.db`; tables `videos` and `summaries`, one summary per video).
 - `app.py`: FastAPI server. One background job at a time (fetch or summarize). Serves `web/dist` at `/` if built.
 - `web/`: Svelte 5 (runes) + Vite + Tailwind v4. Flat: `App.svelte`, `main.js`, `app.css`, `index.html`.
