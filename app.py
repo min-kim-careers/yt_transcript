@@ -94,8 +94,11 @@ def run_job(urls, max_new):
 
 
 def run_summaries(ids):
-    """Summarise each video through the local LLM, skipping ones already done with this prompt."""
+    """Summarise each video with Gemini, skipping ones already done with this prompt."""
     try:
+        if not analysis.GEMINI_API_KEY:
+            log("GEMINI_API_KEY not set (add it to .env)", "error")
+            return
         for n, vid in enumerate(ids, 1):
             if job["stop"]:
                 return
@@ -112,8 +115,8 @@ def run_summaries(ids):
             log(f"{prefix} {v['channel']} · {v['title']}")
             try:
                 summary, model = analysis.summarize(v["filtered_text"], lambda msg: log(f"{prefix}   {msg}"))
-            except urllib.error.URLError as e:  # server down: no point trying the next videos
-                log(f"Can't reach llama-server at {analysis.LLM_URL}: {e.reason}", "error")
+            except (analysis.Busy, urllib.error.URLError) as e:  # next videos would fail the same way
+                log(f"Stopped: {getattr(e, 'reason', e)}", "error")
                 return
             except Exception as e:
                 log(f"{prefix} error: {e}", "error")

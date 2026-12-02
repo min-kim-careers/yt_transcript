@@ -11,11 +11,8 @@ services:
     command: sh -c "pip install -q -r requirements.txt && uvicorn app:app --host 0.0.0.0 --reload"
     # no ports: only reached by web, via the Docker network (http://api:8000)
     environment:
-      LLM_URL: http://host.docker.internal:8080   # llama-server running on this machine
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}        # from .env (not committed); empty = llama-server only
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}        # from .env (not committed)
       GEMINI_MODELS: ${GEMINI_MODELS:-gemini-flash-latest,gemini-flash-lite-latest}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
   web:
