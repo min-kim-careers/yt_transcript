@@ -2,9 +2,13 @@
 Web server. Run from this folder:
     uvicorn app:app            -> open http://localhost:8000
 """
+import base64
+import json
+import os
 import threading
 import time
 import urllib.error
+import urllib.request
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -20,6 +24,8 @@ DELAY = 2                 # seconds between videos
 BACKOFF = [60, 180, 600]  # waits after each consecutive rate limit; then the job stops
 CHANNELS = Path(__file__).with_name("channels.local.txt")  # your channel list, kept out of git
 NEWEST_PER_CHANNEL = 10   # "Fetch my channels" only looks at each channel's newest videos
+GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")      # fine-grained token: Contents read/write on SUMMARIES_REPO only
+SUMMARIES_REPO = os.environ.get("SUMMARIES_REPO", "")  # e.g. me/yt_summaries; each summary run adds one file there
 
 app = FastAPI()
 db.init()
@@ -67,7 +73,7 @@ def run_job(urls, max_new, summarize=False, newest=0):
         fetched = fetch_all(urls, max_new, newest)
         if summarize and fetched and not job["stop"]:
             log(f"Summarizing {len(fetched)} new video(s)")
-            summarize_all(fetched)
+            push_summaries(summarize_all(fetched))
     finally:
         log("Done")
         job["running"] = False
@@ -108,20 +114,21 @@ def fetch_all(urls, max_new, newest):
 
 def run_summaries(ids):
     try:
-        summarize_all(ids)
+        push_summaries(summarize_all(ids))
     finally:
         log("Done")
         job["running"] = False
 
 
 def summarize_all(ids):
-    """Summarise each video with Gemini, skipping ones already done with this prompt."""
+    """Summarise each video with Gemini, skipping ones already done with this prompt. Returns the IDs summarised."""
+    done = []
     if not analysis.GEMINI_API_KEY:
         log("GEMINI_API_KEY not set (add it to .env)", "error")
-        return
+        return done
     for n, vid in enumerate(ids, 1):
         if job["stop"]:
-            return
+            return done
         v, prefix = db.get(vid), f"[{n}/{len(ids)}]"
         if not v or v["status"] != "ok":
             continue
@@ -137,12 +144,33 @@ def summarize_all(ids):
             summary, model = analysis.summarize(v["full_text"], lambda msg: log(f"{prefix}   {msg}"))
         except (analysis.Busy, urllib.error.URLError) as e:  # next videos would fail the same way
             log(f"Stopped: {getattr(e, 'reason', e)}", "error")
-            return
+            return done
         except Exception as e:
             log(f"{prefix} error: {e}", "error")
             continue
         db.save_summary(vid, summary, model, analysis.PROMPT_VERSION)  # saved right away
         log(f"{prefix} summarized", "ok")
+        done.append(vid)
+    return done
+
+
+def push_summaries(ids):
+    """Upload this run's summaries to SUMMARIES_REPO as one new file. Skipped if not configured."""
+    if not (GITHUB_TOKEN and SUMMARIES_REPO and ids):
+        return
+    text = "\n\n".join(f"{analysis.to_text(v, db.get_summary(i)['summary'])}\n{v['url']}"
+                        for i in ids if (v := db.get(i)))
+    path = time.strftime("%Y-%m-%d_%H%M%S.txt", time.gmtime())  # UTC; a new file each run, never overwritten
+    body = {"message": f"{len(ids)} summaries", "content": base64.b64encode(text.encode()).decode()}
+    req = urllib.request.Request(f"https://api.github.com/repos/{SUMMARIES_REPO}/contents/{path}",
+                                 data=json.dumps(body).encode(), method="PUT", headers={
+                                     "Authorization": f"Bearer {GITHUB_TOKEN}", "User-Agent": "yt_transcript",
+                                     "Accept": "application/vnd.github+json"})
+    try:
+        urllib.request.urlopen(req, timeout=30).close()
+        log(f"Uploaded {len(ids)} summaries to {SUMMARIES_REPO}/{path}", "ok")
+    except Exception as e:  # summaries are already saved locally; only the upload failed
+        log(f"Upload to GitHub failed: {e}", "error")
 
 
 def start(target, *args):
