@@ -5,7 +5,12 @@
   // --- state ---
   let urlText = $state("") // URLs typed or loaded from file
   let maxNew = $state(50) // cap on new videos per run (0 = no limit)
-  let running = $state(false) // is a fetch job running on the server
+  let running = $state(false) // is a job running on the server
+  let job = $state("") // which job this page started: "fetch" or "summarize"
+  let started = $state(0) // when the running job was first seen (ms)
+  let now = $state(Date.now()) // updated each poll, for the elapsed time
+  let busy = $state("") // button waiting for the server, e.g. "copy"
+  let copied = $state("") // button that just copied, shows "Copied ✓" for 2s
   let log = $state([]) // job log lines
   let q = $state("") // search box
   let videos = $state([]) // stored videos (no text)
@@ -70,6 +75,9 @@
   async function poll() {
     const s = await getJson("/api/status")
     if (s.log.length !== log.length) loadVideos() // a video was saved: refresh the list
+    now = Date.now()
+    if (s.running && !running) started = now
+    if (!s.running) job = ""
     running = s.running
     log = s.log
     if (running) setTimeout(poll, 1000)
@@ -83,6 +91,7 @@
       body: JSON.stringify({ ids: selected }),
     })
     if (!res.ok) return alert((await res.json()).detail)
+    job = "summarize"
     poll()
   }
 
@@ -97,6 +106,7 @@
       body: JSON.stringify({ text: urlText, max_new: maxNew || 0 }),
     })
     if (!res.ok) return alert((await res.json()).detail)
+    job = "fetch"
     poll()
   }
 
@@ -109,7 +119,7 @@
     viewMode = open.summary ? "summary" : "filtered"
   }
 
-  async function copy(text) {
+  async function copy(text, key) {
     try {
       await navigator.clipboard.writeText(text) // only works on https or localhost
     } catch {
@@ -126,14 +136,22 @@
       ta.remove()
       if (!ok) return alert("Copy failed. Try again, or use Download.")
     }
-    alert(`Copied ${text.length.toLocaleString()} characters`)
+    copied = key
+    setTimeout(() => (copied = ""), 2000)
   }
 
-  async function copyAll(extra = "") {
+  async function copyAll(key, extra = "") {
+    busy = key
     const text = await (await fetch(exportUrl + extra)).text()
+    busy = ""
     if (!text) return alert("Nothing to copy (no summaries yet?)")
-    copy(text)
+    copy(text, key)
   }
+
+  const elapsed = $derived.by(() => {
+    const sec = Math.max(0, Math.round((now - started) / 1000))
+    return sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${sec % 60}s`
+  })
 
   function toggleAll(e) {
     selected = e.target.checked ? videos.map((v) => v.id) : []
@@ -167,11 +185,16 @@
   poll() // on page load: show a running job if any, and load the video list
 </script>
 
+{#snippet spinner()}
+  <span class="inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent"></span>
+{/snippet}
+
 <main class="mx-auto my-8 max-w-4xl space-y-8 px-4 font-sans">
   <header class="flex flex-wrap items-center gap-3">
     <h1 class="flex-1 text-2xl font-bold">YouTube Transcripts</h1>
     <!-- YouTube link scraper: copy for the console, or drag the link to the bookmarks bar -->
-    <button class={btnGray} onclick={() => copy(scraper)}>Copy link scraper</button>
+    <button class={btnGray} onclick={() => copy(scraper, "scraper")}
+      >{copied === "scraper" ? "Copied ✓" : "Copy link scraper"}</button>
     <a
       class="text-sm text-blue-600 hover:underline dark:text-blue-400"
       href={bookmarklet}
@@ -202,13 +225,16 @@
           bind:value={maxNew}
         />
       </label>
-      <button class={btn} onclick={startFetch} disabled={running}
-        >{running ? "Running…" : "Fetch"}</button
+      <button class="{btn} inline-flex items-center gap-1.5" onclick={startFetch} disabled={running}
+        >{#if job === "fetch"}{@render spinner()} Fetching…{:else}Fetch{/if}</button
       >
       {#if running}
         <button class={btnGray} onclick={stopFetch}>Stop</button>
       {/if}
     </div>
+    {#if running}
+      <p class="flex items-center gap-2 text-sm {muted}">{@render spinner()} Working… {elapsed}</p>
+    {/if}
     {#if log.length}
       <pre class={box}>{#each log as l}<div class={logColors[l.level]}>{new Date(l.time * 1000).toLocaleTimeString("sv")}  {l.msg}</div>{/each}</pre>
     {/if}
@@ -236,17 +262,20 @@
         <option value="channel">Channel</option>
         <option value="status">Status</option>
       </select>
-      <button class={btn} onclick={() => copyAll()}
-        >{selected.length ? `Copy ${selected.length} selected` : "Copy all filtered"}</button
+      <button class="{btn} inline-flex items-center gap-1.5" onclick={summarize} disabled={running || !selected.length}
+        >{#if job === "summarize"}{@render spinner()} Summarizing…{:else}Summarize {selected.length || ""}{/if}</button
       >
-      <button class={btn} onclick={() => copyAll("&summaries=true")}>Copy summaries</button>
-      <button class={btn} onclick={summarize} disabled={running || !selected.length}
-        >Summarize {selected.length || ""}</button
+      <button class="{btn} inline-flex items-center gap-1.5" onclick={() => copyAll("summaries", "&summaries=true")} disabled={busy === "summaries"}
+        >{#if busy === "summaries"}{@render spinner()}{/if}{copied === "summaries" ? "Copied ✓" : "Copy summaries"}</button
+      >
+      <button class="{btn} inline-flex items-center gap-1.5" onclick={() => copyAll("copy")} disabled={busy === "copy"}
+        >{#if busy === "copy"}{@render spinner()}{/if}{copied === "copy" ? "Copied ✓" : selected.length ? `Copy ${selected.length} selected` : "Copy all filtered"}</button
       >
       <a
         class="text-sm text-blue-600 hover:underline dark:text-blue-400"
         href={`${exportUrl}&download=true`}>Download</a
       >
+      <span class="ml-auto"></span>
       {#if selected.length}
         <button class="{btn} bg-red-600 hover:bg-red-700" onclick={() => deleteVideos(selected)}
           >Delete</button
@@ -317,7 +346,8 @@
           <option value="filtered">Filtered</option>
           <option value="full">Full text</option>
         </select>
-        <button class={btn} onclick={() => copy(viewText)}>Copy</button>
+        <button class={btn} onclick={() => copy(viewText, "view")}
+          >{copied === "view" ? "Copied ✓" : "Copy"}</button>
         <button class="{btn} bg-red-600 hover:bg-red-700" onclick={() => deleteVideos([open.id])}
           >Delete</button
         >
