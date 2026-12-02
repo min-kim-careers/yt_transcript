@@ -38,14 +38,28 @@
   // fetched_at is UTC "2026-11-16 08:15:59" -> local date "2026-11-16"
   const fetchDay = (v) => new Date(v.fetched_at.replace(" ", "T") + "Z").toLocaleDateString("sv")
   const byDate = (a, b) => b.upload_date.localeCompare(a.upload_date)
+  // newest fetched_at per day|channel group, so groups show in fetch order
+  const groupLatest = $derived.by(() => {
+    const latest = {}
+    for (const v of videos) {
+      const k = fetchDay(v) + "|" + v.channel
+      if (!(latest[k] > v.fetched_at)) latest[k] = v.fetched_at
+    }
+    return latest
+  })
   const sorters = {
     newest: byDate,
     oldest: (a, b) => -byDate(a, b),
-    // newest fetch day first, then by channel, then newest fetch first
-    fetched: (a, b) =>
-      fetchDay(b).localeCompare(fetchDay(a)) ||
-      a.channel.localeCompare(b.channel) ||
-      b.fetched_at.localeCompare(a.fetched_at),
+    // newest fetch day first; within it, channel groups by their newest fetch, then newest fetch first
+    fetched: (a, b) => {
+      const ka = fetchDay(a) + "|" + a.channel, kb = fetchDay(b) + "|" + b.channel
+      return (
+        fetchDay(b).localeCompare(fetchDay(a)) ||
+        groupLatest[kb].localeCompare(groupLatest[ka]) ||
+        ka.localeCompare(kb) ||
+        b.fetched_at.localeCompare(a.fetched_at)
+      )
+    },
     title: (a, b) => a.title.localeCompare(b.title),
     channel: (a, b) => a.channel.localeCompare(b.channel) || byDate(a, b),
     status: (a, b) => a.status.localeCompare(b.status) || byDate(a, b),
