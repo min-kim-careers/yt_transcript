@@ -279,17 +279,26 @@
   <span class="inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent"></span>
 {/snippet}
 
+{#snippet fold(key, title)}
+  <h2 class={heading}>
+    <button class="w-full text-left uppercase" onclick={() => (sections[key] = sections[key] === false)}
+      >{sections[key] === false ? "▸" : "▾"} {title}</button
+    >
+  </h2>
+{/snippet}
+
 <main class="mx-auto my-6 max-w-4xl space-y-8 px-4 font-sans">
   <div class="flex items-center justify-between">
     <h1 class="text-xl font-bold">YT Transcripts</h1>
     <!-- folds every section and video group; settings like Max new stay -->
-    <button class="text-sm {muted} hover:underline" onclick={() => ((sections = {}), (expanded = {}), (shown = 1))}
+    <button class="text-sm {muted} hover:underline" onclick={() => ((sections = { fetch: false, log: false, videos: false }), (expanded = {}), (shown = 1))}
       >Collapse all</button
     >
   </div>
 
   <section class="space-y-3">
-    <h2 class={heading}>Fetch</h2>
+    {@render fold("fetch", "Fetch")}
+    {#if sections.fetch !== false}
     <div class="flex flex-wrap items-center gap-3">
       <label class="text-sm">Max new <input type="number" min="0" class="{input} ml-1 w-16 py-1" bind:value={maxNew} /></label>
       <label class="text-sm"><input type="checkbox" bind:checked={autoSum} /> Summarize new</label>
@@ -365,16 +374,18 @@
         </div>
       </div>
     </div>
+    {/if}
   </section>
 
   {#if running || log.length}
     <section class="space-y-3">
       <div class="flex items-center justify-between">
-        <h2 class={heading}>Log</h2>
+        <div class="flex-1">{@render fold("log", "Log")}</div>
         <button class="text-sm {muted} hover:underline disabled:opacity-40" disabled={running} onclick={clearLog}
           >Clear</button
         >
       </div>
+      {#if sections.log !== false}
       {#if running}
         <p class="flex items-center gap-2 text-sm {muted}">{@render spinner()} Working… {elapsed}</p>
       {/if}
@@ -392,11 +403,13 @@
           <pre class="{box} pr-8" bind:this={logBox}>{#each log as l (l.id)}<div class={logColors[l.level]}>{logLine(l)}</div>{/each}</pre>
         </div>
       {/if}
+      {/if}
     </section>
   {/if}
 
   <section class="space-y-3">
-    <h2 class={heading}>Videos</h2>
+    {@render fold("videos", "Videos")}
+    {#if sections.videos !== false}
     <div class="flex items-center gap-2">
       <select class="{input} py-1" bind:value={sortBy} onchange={() => (shown = 1)}>
         <option value="newest">Newest</option>
@@ -488,6 +501,7 @@
       <button class="w-full rounded py-2 text-sm {muted} hover:bg-gray-100 dark:hover:bg-gray-800" onclick={() => shown++}
         >Show more ({sorted.length - visible.length} hidden)</button
       >
+    {/if}
     {/if}
   </section>
 
