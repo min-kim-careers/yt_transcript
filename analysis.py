@@ -10,7 +10,7 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 # Tried in order; the lite model has its own capacity, so it often works when the main one is busy
 GEMINI_MODELS = os.environ.get("GEMINI_MODELS", "gemini-flash-latest,gemini-flash-lite-latest").split(",")
 BUSY_WAITS = (10, 30)  # seconds to wait before retrying a busy model (HTTP 429/503)
-PROMPT_VERSION = 3   # bump after changing the prompt or schema: older summaries count as stale
+PROMPT_VERSION = 4   # bump after changing the prompt or schema: older summaries count as stale
 
 TAGS = ["us-stocks", "kr-stocks", "rates", "inflation", "fx", "bonds", "commodities", "crypto",
         "real-estate", "semiconductors", "ai", "earnings", "macro", "politics", "technical-analysis"]
@@ -45,12 +45,12 @@ RULES = """Rules:
 
 Fields:
 - core_claim: the speaker's main claim, one or two sentences.
-- data_cited: each number used as evidence, with its source as stated, or "no source".
+- data_cited: each number used as evidence, with its source as stated, or "no source". A named paper, study, institution, company report or dataset counts as a source.
 - tickers_markets: tickers, indexes, sectors and markets discussed.
-- predictions: each prediction with its timeframe, or "no timeframe".
+- predictions: each specific prediction with its timeframe, or "no timeframe" if none is given. Empty list if the speaker makes no predictions.
 - speaker_actions: actions the speaker recommends (buy, sell, wait...), or an empty list.
-- unsourced_claims: factual claims the speaker gives no source for.
-- tags: pick from the allowed tags only."""
+- unsourced_claims: factual claims the speaker gives no source for (not claims backed by a named source).
+- tags: pick from the allowed tags only, and only for topics the video actually discusses. Fewer is better than wrong."""
 
 PROMPT = "You extract facts from a market-commentary video transcript.\n\n" + RULES
 
