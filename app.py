@@ -78,6 +78,7 @@ def run_job(sources, max_new, summarize=False, newest=0):
             log(f"Summarizing {len(fetched)} new video(s)")
             push_summaries(summarize_all(fetched))
     finally:
+        report_errors()
         log("Done")
         job["running"] = False
 
@@ -122,6 +123,7 @@ def run_summaries(ids):
     try:
         push_summaries(summarize_all(ids))
     finally:
+        report_errors()
         log("Done")
         job["running"] = False
 
@@ -160,6 +162,18 @@ def summarize_all(ids):
     return done
 
 
+def upload(suffix, text, message):
+    """Add one new file to SUMMARIES_REPO, named by UTC time (never overwritten). Returns its path."""
+    path = time.strftime("%Y-%m-%d_%H%M%S", time.gmtime()) + suffix
+    body = {"message": message, "content": base64.b64encode(text.encode()).decode()}
+    req = urllib.request.Request(f"https://api.github.com/repos/{SUMMARIES_REPO}/contents/{path}",
+                                 data=json.dumps(body).encode(), method="PUT", headers={
+                                     "Authorization": f"Bearer {GITHUB_TOKEN}", "User-Agent": "yt_transcript",
+                                     "Accept": "application/vnd.github+json"})
+    urllib.request.urlopen(req, timeout=30).close()
+    return path
+
+
 def push_summaries(ids):
     """Upload this run's summaries to SUMMARIES_REPO as one new file. Skipped if not configured."""
     if not ids:
@@ -169,17 +183,23 @@ def push_summaries(ids):
         return
     text = "\n\n".join(f"{analysis.to_text(v, db.get_summary(i)['summary'])}\n{v['url']}"
                         for i in ids if (v := db.get(i)))
-    path = time.strftime("%Y-%m-%d_%H%M%S.txt", time.gmtime())  # UTC; a new file each run, never overwritten
-    body = {"message": f"{len(ids)} summaries", "content": base64.b64encode(text.encode()).decode()}
-    req = urllib.request.Request(f"https://api.github.com/repos/{SUMMARIES_REPO}/contents/{path}",
-                                 data=json.dumps(body).encode(), method="PUT", headers={
-                                     "Authorization": f"Bearer {GITHUB_TOKEN}", "User-Agent": "yt_transcript",
-                                     "Accept": "application/vnd.github+json"})
     try:
-        urllib.request.urlopen(req, timeout=30).close()
+        path = upload(".txt", text, f"{len(ids)} summaries")
         log(f"Uploaded {len(ids)} summaries to {SUMMARIES_REPO}/{path}", "ok")
     except Exception as e:  # summaries are already saved locally; only the upload failed
         log(f"Upload to GitHub failed: {e}", "error")
+
+
+def report_errors():
+    """If this job logged any errors, upload its whole log so they show up in the review."""
+    if not (GITHUB_TOKEN and SUMMARIES_REPO) or not any(l["level"] == "error" for l in job["log"]):
+        return
+    text = "\n".join(time.strftime("%H:%M:%S UTC  ", time.gmtime(l["time"])) + l["msg"] for l in job["log"])
+    try:
+        path = upload("_errors.txt", text, "job errors")
+        log(f"Errors reported to {SUMMARIES_REPO}/{path}", "warn")
+    except Exception as e:
+        log(f"Couldn't report errors to GitHub: {e}", "error")
 
 
 def start(target, *args):
