@@ -1,27 +1,21 @@
-"""LLM logic only: summarise a transcript with Gemini (whole video in one call) if GEMINI_API_KEY is set,
-otherwise (or if Gemini fails) split it into pieces, summarise each through llama-server, merge. No web or database code."""
+"""LLM logic only: summarise a transcript with Gemini (whole video in one call). No web or database code."""
 import json
 import os
 import time
 import urllib.error
 import urllib.request
 
-LLM_URL = os.environ.get("LLM_URL", "http://localhost:8080")
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 # Tried in order; the lite model has its own capacity, so it often works when the main one is busy
 GEMINI_MODELS = os.environ.get("GEMINI_MODELS", "gemini-flash-latest,gemini-flash-lite-latest").split(",")
 BUSY_WAITS = (10, 30)  # seconds to wait before retrying a busy model (HTTP 429/503)
-# Per piece, estimated. The estimate runs high (~7.8k real for English), so a piece plus the
-# prompt (~0.5k) and the answer (max 2k) still fits a 16k context. Fewer pieces = fewer, faster calls.
-CHUNK_TOKENS = 10000
 PROMPT_VERSION = 2   # bump after changing the prompt or schema: older summaries count as stale
 
 TAGS = ["us-stocks", "kr-stocks", "rates", "inflation", "fx", "bonds", "commodities", "crypto",
         "real-estate", "semiconductors", "ai", "earnings", "macro", "politics", "technical-analysis"]
 
-# The model must answer with exactly this JSON (llama-server enforces it).
-# The size limits stop small models looping, and keep answers short: writing is the slow part.
+# The model must answer with exactly this JSON. The size limits keep answers short.
 def items(count, chars=200):
     return {"type": "array", "items": {"type": "string", "maxLength": chars}, "maxItems": count}
 
@@ -57,85 +51,43 @@ Fields:
 - unsourced_claims: factual claims the speaker gives no source for.
 - tags: pick from the allowed tags only."""
 
-PIECE_PROMPT = "You extract facts from part of a market-commentary video transcript.\n\n" + RULES
-WHOLE_PROMPT = "You extract facts from a market-commentary video transcript.\n\n" + RULES
-MERGE_PROMPT = ("You are given notes taken from consecutive parts of one video. Combine them into one "
-                "set of notes for the whole video: remove duplicates, keep every distinct number, "
-                "and make core_claim the main claim of the whole video.\n\n" + RULES)
-
-
-def estimate_tokens(text):
-    # Rough and on the safe side: ~1 token per Korean character, ~1 per 3 English characters
-    return len(text.encode()) // 3
-
-
-def split(text):
-    """Split at line breaks (each line is one 45-second chunk) into pieces of about CHUNK_TOKENS."""
-    pieces, current, size = [], [], 0
-    for line in text.splitlines():
-        n = estimate_tokens(line)
-        if current and size + n > CHUNK_TOKENS:
-            pieces.append("\n".join(current))
-            current, size = [], 0
-        current.append(line)
-        size += n
-    if current:
-        pieces.append("\n".join(current))
-    return pieces
+PROMPT = "You extract facts from a market-commentary video transcript.\n\n" + RULES
 
 
 class Busy(Exception):
     """Rate-limited or overloaded: worth retrying later."""
 
 
-def post(url, body, headers, name):
-    """POST JSON to an OpenAI-compatible chat endpoint -> (parsed JSON answer, model name)."""
-    req = urllib.request.Request(url, data=json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json"} | headers)
-    try:
-        with urllib.request.urlopen(req, timeout=900) as r:
-            reply = json.load(r)
-    except urllib.error.HTTPError as e:  # the server answered with an error, e.g. prompt too long
-        if e.code in (429, 503):
-            raise Busy(f"{name} {e.code}") from e
-        raise RuntimeError(f"{name} {e.code}: {e.read().decode(errors='replace')[:300]}") from e
-    choice = reply["choices"][0]
-    if choice.get("finish_reason") == "length":
-        raise RuntimeError("answer cut off at max_tokens (model probably looped)")
-    return json.loads(choice["message"]["content"]), reply.get("model", "")
-
-
-def response_format():
-    return {"type": "json_schema", "json_schema": {"name": "notes", "schema": SCHEMA}}
-
-
-def ask(system, user):
-    """One llama-server request -> (parsed JSON answer, model name). Raises URLError if the server is down."""
-    body = {
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        "temperature": 0.2,
-        "max_tokens": 2000,
-        "response_format": response_format(),
-        "chat_template_kwargs": {"enable_thinking": False},  # thinking would use up the context
-    }
-    return post(f"{LLM_URL}/v1/chat/completions", body, {}, "llama-server")
-
-
-def ask_gemini(text, model):
-    """Whole transcript in one Gemini request (1M-token context, so no splitting or merging)."""
+def ask(text, model):
+    """Whole transcript in one Gemini request -> (parsed JSON answer, model name)."""
     body = {
         "model": model,
-        "messages": [{"role": "system", "content": WHOLE_PROMPT}, {"role": "user", "content": text}],
+        "messages": [{"role": "system", "content": PROMPT}, {"role": "user", "content": text}],
         "temperature": 0.2,
         "max_tokens": 8000,         # room for its (low) thinking plus the answer
         "reasoning_effort": "low",  # newer Gemini models can't turn thinking off
-        "response_format": response_format(),
+        "response_format": {"type": "json_schema", "json_schema": {"name": "notes", "schema": SCHEMA}},
     }
-    return post(GEMINI_URL, body, {"Authorization": f"Bearer {GEMINI_API_KEY}"}, model)
+    req = urllib.request.Request(GEMINI_URL, data=json.dumps(body).encode(), headers={
+        "Content-Type": "application/json", "Authorization": f"Bearer {GEMINI_API_KEY}"})
+    try:
+        with urllib.request.urlopen(req, timeout=300) as r:
+            reply = json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code in (429, 503):
+            raise Busy(f"{model} {e.code}") from e
+        raise RuntimeError(f"{model} {e.code}: {e.read().decode(errors='replace')[:300]}") from e
+    choice = reply["choices"][0]
+    if choice.get("finish_reason") == "length":
+        raise RuntimeError("answer cut off at max_tokens (model probably looped)")
+    return json.loads(choice["message"]["content"]), reply.get("model", model)
 
 
-def summarize_gemini(text, progress):
-    """Each Gemini model in turn; a busy model is retried after a wait before moving on."""
+def summarize(text, progress=print):
+    """Transcript text -> (summary dict, model name). Each model in turn; a busy one is retried after a wait.
+    Raises Busy if all are busy, URLError if Google can't be reached."""
+    if not GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY not set")
     for model in GEMINI_MODELS:
         for wait in (0, *BUSY_WAITS):
             if wait:
@@ -143,31 +95,10 @@ def summarize_gemini(text, progress):
                 time.sleep(wait)
             try:
                 progress(model)
-                return ask_gemini(text, model)
+                return ask(text, model)
             except Busy:
                 pass
-    raise RuntimeError("all Gemini models busy")
-
-
-def summarize(text, progress=print):
-    """Transcript text -> (summary dict, model name). progress(msg) reports each step."""
-    if GEMINI_API_KEY:
-        try:
-            return summarize_gemini(text, progress)
-        except Exception as e:  # all busy, outage, bad answer...: fall back to llama-server
-            progress(f"Gemini failed ({str(e)[:150]}), using llama-server")
-    pieces = split(text)
-    if not pieces:
-        raise RuntimeError("empty transcript")
-    notes = []
-    for i, piece in enumerate(pieces, 1):
-        progress(f"part {i}/{len(pieces)}")
-        note, model = ask(PIECE_PROMPT, piece)
-        notes.append(note)
-    if len(notes) == 1:
-        return notes[0], model
-    progress(f"merging {len(notes)} parts")
-    return ask(MERGE_PROMPT, json.dumps(notes, ensure_ascii=False))
+    raise Busy("all Gemini models busy")
 
 
 def to_text(v, s):
