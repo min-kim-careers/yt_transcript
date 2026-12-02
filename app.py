@@ -163,9 +163,13 @@ def fetch_all(sources, max_new, newest):
                     return fetched
                 ok = fetch_one(ydl, vid, f"({n}/{len(new)})", min_date)
                 known.add(vid)
-                fetched.append(vid)
+                old = (db.get(vid) or {}).get("status") == "old"
+                if not old:  # old ones don't count toward max_new or get summarised
+                    fetched.append(vid)
                 if not ok:
                     return fetched
+                if old:
+                    break  # newest first: the rest of this channel is older too
     return fetched
 
 
