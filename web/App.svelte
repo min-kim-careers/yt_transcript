@@ -111,6 +111,12 @@
     pollTimer = setTimeout(poll, running ? 1000 : 30000)
   }
 
+  async function clearLog() {
+    if (!confirm("Clear the whole log?")) return
+    await fetch("/api/log", { method: "DELETE" })
+    poll()
+  }
+
   async function summarize() {
     const res = await fetch("/api/summarize", {
       method: "POST",
@@ -349,7 +355,12 @@
 
   {#if running || log.length}
     <section class="space-y-3">
-      <h2 class={heading}>Log</h2>
+      <div class="flex items-center justify-between">
+        <h2 class={heading}>Log</h2>
+        <button class="text-sm {muted} hover:underline disabled:opacity-40" disabled={running} onclick={clearLog}
+          >Clear</button
+        >
+      </div>
       {#if running}
         <p class="flex items-center gap-2 text-sm {muted}">{@render spinner()} Working… {elapsed}</p>
       {/if}

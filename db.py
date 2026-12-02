@@ -51,6 +51,10 @@ def recent_logs(limit):
     return _run("SELECT * FROM (SELECT * FROM logs ORDER BY id DESC LIMIT ?) ORDER BY id", (limit,))
 
 
+def clear_logs():
+    _run("DELETE FROM logs")
+
+
 def next_job_id():
     return (_run("SELECT MAX(job) AS j FROM logs")[0]["j"] or 0) + 1
 

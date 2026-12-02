@@ -350,6 +350,16 @@ def recent_log(limit: int = 300):
     return db.recent_logs(limit)
 
 
+@app.delete("/api/log")
+def clear_log():
+    """Empty the saved log. Not while a job runs, so its lines aren't lost."""
+    if job["running"]:
+        raise HTTPException(409, "A job is running")
+    db.clear_logs()
+    job["log"] = []
+    return {"ok": True}
+
+
 @app.get("/api/videos")
 def videos(q: str = ""):
     return db.search(q)
