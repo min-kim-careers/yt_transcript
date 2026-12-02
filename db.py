@@ -1,4 +1,4 @@
-"""SQLite storage. One file: transcripts.db next to this script. Tables: videos, summaries."""
+"""SQLite storage. One file: transcripts.db next to this script. Tables: videos, summaries, channels."""
 import json
 import os
 import sqlite3
@@ -29,6 +29,34 @@ def init():
     _run("""CREATE TABLE IF NOT EXISTS summaries (
         video_id TEXT PRIMARY KEY, summary TEXT, model TEXT, prompt_version INTEGER,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
+    # Channels for "Fetch my channels". name/status are filled in by the first fetch.
+    _run("""CREATE TABLE IF NOT EXISTS channels (
+        url TEXT PRIMARY KEY, name TEXT DEFAULT '', title_filter TEXT DEFAULT '',
+        enabled INTEGER DEFAULT 1, status TEXT DEFAULT '', added_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
+
+
+def channels():
+    return _run("SELECT * FROM channels ORDER BY added_at, url")
+
+
+def add_channel(url):
+    """Returns True if added, False if already listed."""
+    if _run("SELECT 1 FROM channels WHERE url = ?", (url,)):
+        return False
+    _run("INSERT INTO channels (url) VALUES (?)", (url,))
+    return True
+
+
+def update_channel(url, **fields):
+    """Set any of name, title_filter, enabled, status. A URL that isn't a listed channel is ignored."""
+    fields = {k: v for k, v in fields.items() if k in ("name", "title_filter", "enabled", "status")}
+    if fields:
+        sets = ",".join(f"{k} = ?" for k in fields)
+        _run(f"UPDATE channels SET {sets} WHERE url = ?", (*fields.values(), url))
+
+
+def delete_channel(url):
+    _run("DELETE FROM channels WHERE url = ?", (url,))
 
 
 def known_ids():

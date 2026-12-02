@@ -5,7 +5,7 @@ Fetches Korean/English transcripts from YouTube channels/playlists/videos via yt
 ## Structure
 - `core.py`: YouTube logic only (list videos, pick captions, parse json3/vtt, chunk, keyword filter). No web/DB code.
 - `analysis.py`: LLM logic only. Whole video (full transcript, not the filtered text) in one Gemini call (OpenAI-compatible API, JSON schema); busy models (429/503) retried after 10s and 30s, then the next model in `GEMINI_MODELS`. Formats the template. No web/DB code. `PROMPT_VERSION`: bump after changing the prompt/schema.
-- `db.py`: SQLite (`transcripts.db`; tables `videos` and `summaries`, one summary per video).
+- `db.py`: SQLite (`transcripts.db`; tables `videos`, `summaries` (one per video) and `channels`).
 - `app.py`: FastAPI server. One background job at a time (fetch or summarize). Serves `web/dist` at `/` if built.
 - `web/`: Svelte 5 (runes) + Vite + Tailwind v4. Flat: `App.svelte`, `main.js`, `app.css`, `index.html`.
 
@@ -15,7 +15,7 @@ Without Docker: `uvicorn app:app --reload` + `pnpm dev` in web/ (proxies /api to
 Summaries need `GEMINI_API_KEY` in `.env` (optional `GEMINI_MODELS`, comma-separated, tried in order). Optional `GITHUB_TOKEN` + `SUMMARIES_REPO`: each summary run uploads its summaries as one new UTC-timestamped file to that repo.
 
 ## API
-POST /api/fetch {text, max_new, summarize} · POST /api/fetch-channels {max_new, summarize} (URLs from gitignored `channels.local.txt`, newest 10 per channel) · POST /api/summarize {ids} · POST /api/stop · GET /api/status · GET /api/videos?q= · DELETE /api/videos?ids= · GET /api/videos/{id} · GET /api/export?q=&ids=&full=&summaries=&download=
+POST /api/fetch {text, max_new, summarize} · POST /api/fetch-channels {max_new, summarize} (enabled rows of the `channels` table, newest 10 per channel, optional title filter) · GET/POST/PATCH/DELETE /api/channels · POST /api/summarize {ids} · POST /api/stop · GET /api/status · GET /api/videos?q= · DELETE /api/videos?ids= · GET /api/videos/{id} · GET /api/export?q=&ids=&full=&summaries=&download=
 
 ## Key behaviour (don't break)
 - Rate limit protection is the top priority: known video IDs (any status) are never re-fetched; 2s delay between videos; backoff 60/180/600s on 429/"not a bot", then stop; only one job runs at a time.

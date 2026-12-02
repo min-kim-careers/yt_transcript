@@ -21,6 +21,9 @@
   let viewMode = $state("filtered") // viewer: summary, filtered or full text
   let selected = $state([]) // ids ticked for copying together
   let sortBy = $state("fetched") // list order
+  let channels = $state([]) // saved channels for "Fetch my channels"
+  let chText = $state("") // channel links to add
+  let chResult = $state("") // result of the last Add
 
   // fetched_at is UTC "2026-11-16 08:15:59" -> local date "2026-11-16"
   const fetchDay = (v) => new Date(v.fetched_at.replace(" ", "T") + "Z").toLocaleDateString("sv")
@@ -114,6 +117,32 @@
     poll()
   }
 
+  const sendJson = (url, method, body) =>
+    fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+
+  async function loadChannels() {
+    channels = await getJson("/api/channels")
+  }
+
+  async function addChannels() {
+    const r = await (await sendJson("/api/channels", "POST", { text: chText })).json()
+    chResult = `Added ${r.added} · already listed ${r.existing}` +
+      (r.rejected.length ? ` · not a channel ${r.rejected.length}: ${r.rejected.join(", ")}` : "")
+    if (!r.rejected.length) chText = ""
+    loadChannels()
+  }
+
+  async function updateChannel(url, fields) {
+    await sendJson("/api/channels", "PATCH", { url, ...fields })
+    loadChannels()
+  }
+
+  async function removeChannel(c) {
+    if (!confirm(`Remove ${c.name || c.url}?`)) return
+    await fetch(`/api/channels?url=${encodeURIComponent(c.url)}`, { method: "DELETE" })
+    loadChannels()
+  }
+
   async function loadFile(e) {
     urlText = await e.target.files[0].text()
   }
@@ -189,6 +218,7 @@
   }
 
   poll() // on page load: show a running job if any, and load the video list
+  loadChannels()
 </script>
 
 {#snippet spinner()}
@@ -258,6 +288,46 @@
       </div>
     {/if}
   </section>
+
+  <details class="space-y-2">
+    <summary class="cursor-pointer text-sm font-medium">Channels ({channels.length})</summary>
+    <div class="flex items-start gap-2">
+      <textarea
+        class="{input} flex-1"
+        rows="3"
+        bind:value={chText}
+        placeholder="Paste one or many channel links / @handles (new lines, spaces, commas)"></textarea>
+      <button class={btn} onclick={addChannels} disabled={!chText.trim()}>Add</button>
+    </div>
+    {#if chResult}<p class="text-sm {muted}">{chResult}</p>{/if}
+    <table class="w-full table-fixed text-sm">
+      <thead class={muted}>
+        <tr><th class="text-left">Channel</th><th class="w-2/5 text-left">Title filter</th><th class="w-10">On</th><th class="w-8"></th></tr>
+      </thead>
+      <tbody>
+        {#each channels as c (c.url)}
+          <tr>
+            <td class="truncate">
+              {#if c.status === "failed"}<span class="text-red-600" title="Last fetch failed">✗</span>{/if}
+              <a class="hover:underline" href={c.url} target="_blank">{c.name || c.url.split("/")[3]}</a>
+            </td>
+            <td>
+              <input
+                class="{input} w-full py-0.5"
+                value={c.title_filter}
+                placeholder="all videos"
+                onchange={(e) => updateChannel(c.url, { title_filter: e.target.value })}
+              />
+            </td>
+            <td class="text-center">
+              <input type="checkbox" checked={!!c.enabled} onchange={(e) => updateChannel(c.url, { enabled: e.target.checked })} />
+            </td>
+            <td class="text-center"><button title="Remove" onclick={() => removeChannel(c)}>🗑</button></td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </details>
 
   <section class="space-y-2">
     <div class="flex flex-wrap items-center gap-3">

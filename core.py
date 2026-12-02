@@ -70,8 +70,27 @@ def _raise_if_rate_limited(e):
         raise RateLimited(str(e)) from e
 
 
-def list_video_ids(ydl, url, newest=0):
+CHANNEL_RE = re.compile(r"youtube\.com/((?:@|channel/|c/|user/)[^\s/?#,;|\"'<>]+)")
+HANDLE_RE = re.compile(r"(?<![\w/.])@[^\s/?#,;|\"'<>@]+")  # a bare "@handle" typed on its own
+
+
+def parse_channels(text):
+    """Pasted text -> (channel URLs as .../videos, rejected links). Checks the format only, no request."""
+    ok, bad = [], []
+    for url in parse_urls(text):
+        m = CHANNEL_RE.search(url)
+        if m:
+            ok.append(f"https://www.youtube.com/{m.group(1)}/videos")
+        else:
+            bad.append(url)
+    for handle in HANDLE_RE.findall(URL_RE.sub(" ", text)):
+        ok.append(f"https://www.youtube.com/{handle}/videos")
+    return list(dict.fromkeys(ok)), bad
+
+
+def list_video_ids(ydl, url, newest=0, words=(), meta=None):
     """Channel/playlist/video URL -> video IDs (only the first `newest` per list if set; listings are newest first).
+    words: keep only videos whose title contains one of them. meta (dict): gets the channel name.
     Only reads the listing, not each video."""
     m = VIDEO_ID_RE.search(url)
     if m and "list=" not in url:  # a single video: ID is in the URL, no request needed
@@ -81,14 +100,17 @@ def list_video_ids(ydl, url, newest=0):
     except Exception as e:
         _raise_if_rate_limited(e)
         raise
+    if meta is not None:
+        meta["name"] = info.get("channel") or info.get("uploader") or ""
     if "entries" not in info:  # a single video
         return [info["id"]]
     ids = []
     for e in islice(info["entries"], newest or None):
         if e.get("ie_key") == "Youtube":
-            ids.append(e["id"])
+            if not words or any(w in (e.get("title") or "") for w in words):
+                ids.append(e["id"])
         elif e.get("url"):  # channel tab (Videos / Shorts / Live) -> list it too
-            ids += list_video_ids(ydl, e["url"], newest)
+            ids += list_video_ids(ydl, e["url"], newest, words)
     return list(dict.fromkeys(ids))  # remove duplicates, keep order
 
 

@@ -30,7 +30,7 @@ Summaries: put `GEMINI_API_KEY=...` (free key from Google AI Studio) in `.env`.
 
 Optional: set `GITHUB_TOKEN` (fine-grained, Contents read/write on one repo) and `SUMMARIES_REPO` (e.g. `you/yt_summaries`) in `.env` to upload each run's summaries there.
 
-Channels: list them in `channels.local.txt` (any format, `#` for comments; not committed), then use "Fetch my channels". It checks each channel's newest 10 videos. Tick "Summarize new" to summarise new videos in the same run.
+Channels: add them under "Channels" in the app (paste one or many links/@handles), optionally with a title filter (e.g. a guest's name), then use "Fetch my channels". It checks each enabled channel's newest 10 videos. They're stored in `transcripts.db`, not in git (an old `channels.local.txt` is imported once). Tick "Summarize new" to summarise new videos in the same run.
 
 Filter keywords live in `keywords.local.txt` (one per line, `#` for comments; not committed). Without it, only numbers with units are matched. Restart the API after editing.
 
