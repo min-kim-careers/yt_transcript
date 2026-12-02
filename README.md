@@ -26,6 +26,8 @@ cd web && pnpm install && pnpm dev         # UI on http://localhost:5173
 
 Try a small "Max new videos" first.
 
+Summaries: put `GEMINI_API_KEY=...` (free key from Google AI Studio) in `.env` to use Gemini; without it, or if Gemini fails, the local llama-server is used.
+
 Filter keywords live in `keywords.local.txt` (one per line, `#` for comments; not committed). Without it, only numbers with units are matched. Restart the API after editing.
 
 ## Disclaimer

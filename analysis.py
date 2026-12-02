@@ -1,11 +1,14 @@
-"""LLM logic only: split a transcript into pieces, summarise each through llama-server, merge.
-No web or database code. Talks to any OpenAI-compatible server at LLM_URL."""
+"""LLM logic only: summarise a transcript with Gemini (whole video in one call) if GEMINI_API_KEY is set,
+otherwise (or if Gemini fails) split it into pieces, summarise each through llama-server, merge. No web or database code."""
 import json
 import os
 import urllib.error
 import urllib.request
 
 LLM_URL = os.environ.get("LLM_URL", "http://localhost:8080")
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
 # Per piece, estimated. The estimate runs high (~7.8k real for English), so a piece plus the
 # prompt (~0.5k) and the answer (max 2k) still fits a 16k context. Fewer pieces = fewer, faster calls.
 CHUNK_TOKENS = 10000
@@ -52,6 +55,7 @@ Fields:
 - tags: pick from the allowed tags only."""
 
 PIECE_PROMPT = "You extract facts from part of a market-commentary video transcript.\n\n" + RULES
+WHOLE_PROMPT = "You extract facts from a market-commentary video transcript.\n\n" + RULES
 MERGE_PROMPT = ("You are given notes taken from consecutive parts of one video. Combine them into one "
                 "set of notes for the whole video: remove duplicates, keep every distinct number, "
                 "and make core_claim the main claim of the whole video.\n\n" + RULES)
@@ -77,30 +81,58 @@ def split(text):
     return pieces
 
 
-def ask(system, user):
-    """One chat request -> (parsed JSON answer, model name). Raises URLError if the server is down."""
-    body = {
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        "temperature": 0.2,
-        "max_tokens": 2000,
-        "response_format": {"type": "json_schema", "json_schema": {"name": "notes", "schema": SCHEMA}},
-        "chat_template_kwargs": {"enable_thinking": False},  # thinking would use up the context
-    }
-    req = urllib.request.Request(f"{LLM_URL}/v1/chat/completions", data=json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json"})
+def post(url, body, headers, name):
+    """POST JSON to an OpenAI-compatible chat endpoint -> (parsed JSON answer, model name)."""
+    req = urllib.request.Request(url, data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"} | headers)
     try:
         with urllib.request.urlopen(req, timeout=900) as r:
             reply = json.load(r)
     except urllib.error.HTTPError as e:  # the server answered with an error, e.g. prompt too long
-        raise RuntimeError(f"llama-server {e.code}: {e.read().decode(errors='replace')[:300]}") from e
+        raise RuntimeError(f"{name} {e.code}: {e.read().decode(errors='replace')[:300]}") from e
     choice = reply["choices"][0]
     if choice.get("finish_reason") == "length":
         raise RuntimeError("answer cut off at max_tokens (model probably looped)")
     return json.loads(choice["message"]["content"]), reply.get("model", "")
 
 
+def response_format():
+    return {"type": "json_schema", "json_schema": {"name": "notes", "schema": SCHEMA}}
+
+
+def ask(system, user):
+    """One llama-server request -> (parsed JSON answer, model name). Raises URLError if the server is down."""
+    body = {
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "temperature": 0.2,
+        "max_tokens": 2000,
+        "response_format": response_format(),
+        "chat_template_kwargs": {"enable_thinking": False},  # thinking would use up the context
+    }
+    return post(f"{LLM_URL}/v1/chat/completions", body, {}, "llama-server")
+
+
+def ask_gemini(text):
+    """Whole transcript in one Gemini request (1M-token context, so no splitting or merging)."""
+    body = {
+        "model": GEMINI_MODEL,
+        "messages": [{"role": "system", "content": WHOLE_PROMPT}, {"role": "user", "content": text}],
+        "temperature": 0.2,
+        "max_tokens": 8000,         # room for its (low) thinking plus the answer
+        "reasoning_effort": "low",  # newer Gemini models can't turn thinking off
+        "response_format": response_format(),
+    }
+    return post(GEMINI_URL, body, {"Authorization": f"Bearer {GEMINI_API_KEY}"}, "Gemini")
+
+
 def summarize(text, progress=print):
     """Transcript text -> (summary dict, model name). progress(msg) reports each step."""
+    if GEMINI_API_KEY:
+        try:
+            progress("Gemini")
+            return ask_gemini(text)
+        except Exception as e:  # rate limit, outage, bad answer...: fall back to llama-server
+            progress(f"Gemini failed ({str(e)[:150]}), using llama-server")
     pieces = split(text)
     if not pieces:
         raise RuntimeError("empty transcript")
