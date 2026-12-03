@@ -83,9 +83,9 @@ def delete_channel(url):
     _run("DELETE FROM channels WHERE url = ?", (url,))
 
 
-def known_ids():
-    """IDs already handled (ok / no_captions / unavailable) -> never fetched again."""
-    return {r["id"] for r in _run("SELECT id FROM videos")}
+def known_ids(include_old=True):
+    """IDs already handled -> never fetched again. include_old=False leaves out "old" ones (pasted links refetch them)."""
+    return {r["id"] for r in _run("SELECT id FROM videos" + ("" if include_old else " WHERE status != 'old'"))}
 
 
 def save(v):
