@@ -131,7 +131,7 @@ def run_job(sources, max_new, summarize=False, newest=0):
 
 def fetch_all(sources, max_new, newest):
     """sources: (url, title words) pairs. Returns the IDs fetched this run."""
-    known = db.known_ids()
+    known = db.known_ids(include_old=bool(newest))  # pasted links fetch videos a channel run skipped as old
     fetched = []
     # channel runs (newest set) skip videos older than MAX_AGE_DAYS; pasted links don't
     min_date = time.strftime("%Y%m%d", time.localtime(time.time() - MAX_AGE_DAYS * 86400)) if newest else ""
