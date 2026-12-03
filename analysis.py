@@ -9,7 +9,7 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/compl
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 # Tried in order; the lite model has its own capacity, so it often works when the main one is busy
 GEMINI_MODELS = os.environ.get("GEMINI_MODELS", "gemini-flash-latest,gemini-flash-lite-latest").split(",")
-BUSY_WAITS = (10, 30)  # seconds to wait before retrying a busy model (HTTP 429/503)
+BUSY_WAITS = (10, 30)  # seconds to wait before retrying the whole list when every model is busy (HTTP 429/503)
 PROMPT_VERSION = 5   # bump after changing the prompt or schema: older summaries count as stale
 
 TAGS = ["us-stocks", "kr-stocks", "rates", "inflation", "fx", "bonds", "commodities", "crypto",
@@ -79,8 +79,8 @@ def ask(text, model):
         with urllib.request.urlopen(req, timeout=300) as r:
             reply = json.load(r)
     except urllib.error.HTTPError as e:
-        if e.code in (429, 503):
-            raise Busy(f"{model} {e.code}") from e
+        if e.code in (429, 503):  # keep Google's reason, e.g. quota used up vs overloaded
+            raise Busy(f"{model} {e.code}: {' '.join(e.read().decode(errors='replace').split())[:200]}") from e
         raise RuntimeError(f"{model} {e.code}: {e.read().decode(errors='replace')[:300]}") from e
     choice = reply["choices"][0]
     if choice.get("finish_reason") == "length":
@@ -89,20 +89,20 @@ def ask(text, model):
 
 
 def summarize(text, progress=print):
-    """Transcript text -> (summary dict, model name). Each model in turn; a busy one is retried after a wait.
-    Raises Busy if all are busy, URLError if Google can't be reached."""
+    """Transcript text -> (summary dict, model name). One try per model; only if all are busy, wait and
+    retry the whole list. Raises Busy if all stay busy, URLError if Google can't be reached."""
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY not set")
-    for model in GEMINI_MODELS:
-        for wait in (0, *BUSY_WAITS):
-            if wait:
-                progress(f"Gemini is busy ({model}), retrying in {wait} s…", "warn")
-                time.sleep(wait)
+    for wait in (0, *BUSY_WAITS):
+        if wait:
+            progress(f"All Gemini models busy, retrying in {wait} s…", "warn")
+            time.sleep(wait)
+        for model in GEMINI_MODELS:
             try:
                 progress(f"Summarising with {model}…")
                 return ask(text, model)
-            except Busy:
-                pass
+            except Busy as e:
+                progress(f"Gemini is busy: {e}", "warn")
     raise Busy("all Gemini models busy")
 
 
