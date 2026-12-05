@@ -491,7 +491,7 @@
             disabled={v.status !== "ok"}>{v.title}</button
           >
           <small class="ml-2 {muted}"
-            >{v.upload_date} · {v.channel} · {v.status}{v.summarized ? " · ✓ summary" : ""}</small
+            >{v.upload_date} · {v.channel} · {v.status}{v.summarized ? " · ✓ summary" : ""}{v.relevant === 0 ? " · irrelevant" : ""}</small
           >
         </li>
         {/if}
