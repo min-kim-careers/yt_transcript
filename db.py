@@ -29,6 +29,9 @@ def init():
     _run("""CREATE TABLE IF NOT EXISTS summaries (
         video_id TEXT PRIMARY KEY, summary TEXT, model TEXT, prompt_version INTEGER,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
+    # relevant: 0 if Gemini judged the video not useful for investing (kept, but not pushed). Added later.
+    if "relevant" not in {c["name"] for c in _run("PRAGMA table_info(summaries)")}:
+        _run("ALTER TABLE summaries ADD COLUMN relevant INTEGER DEFAULT 1")
     # Channels for "Fetch my channels". name/status are filled in by the first fetch.
     _run("""CREATE TABLE IF NOT EXISTS channels (
         url TEXT PRIMARY KEY, name TEXT DEFAULT '', title_filter TEXT DEFAULT '',
@@ -102,8 +105,8 @@ def delete(ids):
 
 
 def save_summary(vid, summary, model, prompt_version):
-    _run("INSERT OR REPLACE INTO summaries (video_id, summary, model, prompt_version) VALUES (?,?,?,?)",
-         (vid, json.dumps(summary, ensure_ascii=False), model, prompt_version))
+    _run("INSERT OR REPLACE INTO summaries (video_id, summary, model, prompt_version, relevant) VALUES (?,?,?,?,?)",
+         (vid, json.dumps(summary, ensure_ascii=False), model, prompt_version, int(summary.get("relevant", True))))
 
 
 def get_summary(vid):
@@ -115,9 +118,11 @@ def get_summary(vid):
 
 
 def search(q=""):
-    """Video list without the text, for the UI. summarized = 1 if the video has a summary."""
+    """Video list without the text, for the UI. summarized = 1 if the video has a summary;
+    relevant = its summary's flag (null if none)."""
     return _run("""SELECT id, title, channel, upload_date, status, lang, fetched_at,
-                          EXISTS(SELECT 1 FROM summaries WHERE video_id = videos.id) AS summarized
+                          EXISTS(SELECT 1 FROM summaries WHERE video_id = videos.id) AS summarized,
+                          (SELECT relevant FROM summaries WHERE video_id = videos.id) AS relevant
                    FROM videos
                    WHERE title LIKE ? OR channel LIKE ? ORDER BY upload_date DESC""", (f"%{q}%",) * 2)
 

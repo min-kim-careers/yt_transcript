@@ -10,7 +10,7 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 # Tried in order; the lite model has its own capacity, so it often works when the main one is busy
 GEMINI_MODELS = os.environ.get("GEMINI_MODELS", "gemini-flash-latest,gemini-flash-lite-latest").split(",")
 BUSY_WAITS = (10, 30)  # seconds to wait before retrying the whole list when every model is busy (HTTP 429/503)
-PROMPT_VERSION = 5   # bump after changing the prompt or schema: older summaries count as stale
+PROMPT_VERSION = 6   # bump after changing the prompt or schema: older summaries count as stale
 
 TAGS = ["us-stocks", "kr-stocks", "rates", "inflation", "fx", "bonds", "commodities", "crypto",
         "real-estate", "semiconductors", "ai", "earnings", "macro", "politics", "technical-analysis"]
@@ -23,6 +23,8 @@ def items(count, chars=200):
 SCHEMA = {
     "type": "object",
     "properties": {
+        "relevant": {"type": "boolean"},
+        "relevance_reason": {"type": "string", "maxLength": 150},
         "core_claim": {"type": "string", "maxLength": 400},
         "key_argument": items(3, chars=250),
         "would_change_view": items(3),
@@ -33,7 +35,7 @@ SCHEMA = {
         "unsourced_claims": items(3),
         "tags": {"type": "array", "items": {"enum": TAGS}, "maxItems": 5},
     },
-    "required": ["core_claim", "key_argument", "would_change_view", "data_cited", "tickers_markets", "predictions",
+    "required": ["relevant", "relevance_reason", "core_claim", "key_argument", "would_change_view", "data_cited", "tickers_markets", "predictions",
                  "speaker_actions", "unsourced_claims", "tags"],
 }
 
@@ -46,6 +48,8 @@ RULES = """Rules:
 - Write in English.
 
 Fields:
+- relevant: true if the video gives views or data useful for investing in global, US or Korean shares, chips and AI, rates and central banks, credit, gold, currencies, or investing evidence (leverage, ETFs, allocation). Otherwise false.
+- relevance_reason: one short line saying why.
 - core_claim: the speaker's main claim, one or two sentences.
 - key_argument: the main reasons the speaker gives for the core claim, up to 3, each one sentence (the causal chain, not the numbers).
 - would_change_view: what the speaker says would prove them wrong or change their view (a level, data release, event). Empty list if they don't say.
@@ -111,6 +115,7 @@ def to_text(v, s):
     items = lambda key: "; ".join(s.get(key) or []) or "none"
     return "\n".join([
         f"{v['channel']} | {v['upload_date']} | {v['title']}",
+        f"Relevant: {'no' if s.get('relevant') is False else 'yes'} – {s.get('relevance_reason') or 'unclear'}",
         f"Core claim: {s.get('core_claim') or 'unclear'}",
         f"Key argument: {items('key_argument')}",
         f"Would change their view: {items('would_change_view')}",

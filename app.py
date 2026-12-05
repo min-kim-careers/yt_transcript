@@ -228,7 +228,11 @@ def upload(suffix, text, message):
 
 
 def push_summaries(ids):
-    """Upload this run's summaries to SUMMARIES_REPO as one new file. Skipped if not configured."""
+    """Upload this run's relevant summaries to SUMMARIES_REPO as one new file. Skipped if not configured."""
+    relevant = [i for i in ids if (s := db.get_summary(i)) and s["relevant"]]
+    if len(relevant) < len(ids):
+        log(f"Skipped {len(ids) - len(relevant)} irrelevant summaries (kept in the app)")
+    ids = relevant
     if not ids:
         return
     if not (GITHUB_TOKEN and SUMMARIES_REPO):
