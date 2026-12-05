@@ -10,7 +10,7 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 # Tried in order; the lite model has its own capacity, so it often works when the main one is busy
 GEMINI_MODELS = os.environ.get("GEMINI_MODELS", "gemini-flash-latest,gemini-flash-lite-latest").split(",")
 BUSY_WAITS = (10, 30)  # seconds to wait before retrying the whole list when every model is busy (HTTP 429/503)
-PROMPT_VERSION = 6   # bump after changing the prompt or schema: older summaries count as stale
+PROMPT_VERSION = 7   # bump after changing the prompt or schema: older summaries count as stale
 
 TAGS = ["us-stocks", "kr-stocks", "rates", "inflation", "fx", "bonds", "commodities", "crypto",
         "real-estate", "semiconductors", "ai", "earnings", "macro", "politics", "technical-analysis"]
@@ -50,6 +50,7 @@ RULES = """Rules:
 Fields:
 - relevant: true if the video gives views or data useful for investing in global, US or Korean shares, chips and AI, rates and central banks, credit, gold, currencies, or investing evidence (leverage, ETFs, allocation). Otherwise false.
 - relevance_reason: one short line saying why.
+- If relevant is false, stop there: leave every other field empty (empty string or empty list).
 - core_claim: the speaker's main claim, one or two sentences.
 - key_argument: the main reasons the speaker gives for the core claim, up to 3, each one sentence (the causal chain, not the numbers).
 - would_change_view: what the speaker says would prove them wrong or change their view (a level, data release, event). Empty list if they don't say.
@@ -111,18 +112,19 @@ def summarize(text, progress=print):
 
 
 def to_text(v, s):
-    """Video row + summary dict -> the copy-paste template."""
-    items = lambda key: "; ".join(s.get(key) or []) or "none"
-    return "\n".join([
-        f"{v['channel']} | {v['upload_date']} | {v['title']}",
-        f"Relevant: {'no' if s.get('relevant') is False else 'yes'} – {s.get('relevance_reason') or 'unclear'}",
-        f"Core claim: {s.get('core_claim') or 'unclear'}",
-        f"Key argument: {items('key_argument')}",
-        f"Would change their view: {items('would_change_view')}",
-        f"Data cited: {items('data_cited')}",
-        f"Tickers/markets: {items('tickers_markets')}",
-        f"Prediction + timeframe: {items('predictions')}",
-        f"Speaker's recommended action: {items('speaker_actions')}",
-        f"Claims with no source: {items('unsourced_claims')}",
-        f"Tags: {items('tags')}",
-    ])
+    """Video row + summary dict -> the copy-paste template. Empty fields are left out;
+    an irrelevant video shows only its reason, even if the model filled in more."""
+    lines = [f"{v['channel']} | {v['upload_date']} | {v['title']}",
+             f"Relevant: {'no' if s.get('relevant') is False else 'yes'} – {s.get('relevance_reason') or 'unclear'}"]
+    if s.get("relevant") is False:
+        return "\n".join(lines)
+    for label, key in [("Core claim", "core_claim"), ("Key argument", "key_argument"),
+                       ("Would change their view", "would_change_view"), ("Data cited", "data_cited"),
+                       ("Tickers/markets", "tickers_markets"), ("Prediction + timeframe", "predictions"),
+                       ("Speaker's recommended action", "speaker_actions"), ("Claims with no source", "unsourced_claims"),
+                       ("Tags", "tags")]:
+        val = s.get(key)
+        text = "; ".join(val) if isinstance(val, list) else (val or "")
+        if text:
+            lines.append(f"{label}: {text}")
+    return "\n".join(lines)
