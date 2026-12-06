@@ -118,13 +118,13 @@ def fetch_one(ydl, vid, prefix, min_date=""):
         return not wait(DELAY)
 
 
-def run_job(sources, max_new, summarize=False, newest=0):
+def run_job(sources, max_new, summarize=False, push=True, newest=0):
     """Fetch new videos from each URL, then (if asked) summarise the ones just fetched."""
     try:
         fetched = fetch_all(sources, max_new, newest)
         if summarize and fetched and not job["stop"]:
             log(f"Summarising {len(fetched)} new video(s)")
-            push_summaries(summarize_all(fetched))
+            push_summaries(summarize_all(fetched), push)
     finally:
         finish()
 
@@ -173,9 +173,9 @@ def fetch_all(sources, max_new, newest):
     return fetched
 
 
-def run_summaries(ids):
+def run_summaries(ids, push=True):
     try:
-        push_summaries(summarize_all(ids))
+        push_summaries(summarize_all(ids), push)
     finally:
         finish()
 
@@ -227,13 +227,16 @@ def upload(suffix, text, message):
     return path
 
 
-def push_summaries(ids):
+def push_summaries(ids, push=True):
     """Upload this run's relevant summaries to SUMMARIES_REPO as one new file. Skipped if not configured."""
     relevant = [i for i in ids if (s := db.get_summary(i)) and s["relevant"]]
     if len(relevant) < len(ids):
         log(f"Skipped {len(ids) - len(relevant)} irrelevant summaries (kept in the app)")
     ids = relevant
     if not ids:
+        return
+    if not push:
+        log("Not sending to GitHub: turned off")
         return
     if not (GITHUB_TOKEN and SUMMARIES_REPO):
         log("Not sending to GitHub: GITHUB_TOKEN or SUMMARIES_REPO not set", "warn")
@@ -273,6 +276,7 @@ class FetchRequest(BaseModel):
     text: str = ""           # any text containing URLs
     max_new: int = 0         # 0 = no limit
     summarize: bool = False  # summarise the new videos afterwards
+    push: bool = True        # send the summaries to GitHub
 
 
 @app.post("/api/fetch")
@@ -280,7 +284,7 @@ def start_fetch(req: FetchRequest):
     urls = core.parse_urls(req.text)
     if not urls:
         raise HTTPException(400, "No URLs found")
-    return start("Fetch pasted URLs", run_job, [(u, ()) for u in urls], req.max_new, req.summarize)
+    return start("Fetch pasted URLs", run_job, [(u, ()) for u in urls], req.max_new, req.summarize, req.push)
 
 
 @app.post("/api/fetch-channels")
@@ -290,7 +294,7 @@ def start_fetch_channels(req: FetchRequest):
                for c in db.channels() if c["enabled"]]
     if not sources:
         raise HTTPException(400, "No channels enabled")
-    return start("Fetch my channels", run_job, sources, req.max_new, req.summarize, NEWEST_PER_CHANNEL)
+    return start("Fetch my channels", run_job, sources, req.max_new, req.summarize, req.push, NEWEST_PER_CHANNEL)
 
 
 @app.get("/api/channels")
@@ -329,13 +333,14 @@ def delete_channel(url: str):
 
 class SummarizeRequest(BaseModel):
     ids: list[str]
+    push: bool = True  # send the summaries to GitHub
 
 
 @app.post("/api/summarize")
 def start_summarize(req: SummarizeRequest):
     if not req.ids:
         raise HTTPException(400, "No videos selected")
-    return start(f"Summarise {len(req.ids)} video(s)", run_summaries, req.ids)
+    return start(f"Summarise {len(req.ids)} video(s)", run_summaries, req.ids, req.push)
 
 
 @app.post("/api/stop")

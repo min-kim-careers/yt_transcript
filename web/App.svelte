@@ -6,12 +6,13 @@
   } catch {}
   let maxNew = $state(saved.maxNew ?? 50) // cap on new videos per run (0 = no limit)
   let autoSum = $state(saved.autoSum ?? true) // summarise new videos right after fetching
+  let push = $state(saved.push ?? true) // send summaries to GitHub
   let sortBy = $state(saved.sortBy ?? "fetched") // list order
   let expanded = $state(saved.expanded ?? {}) // video group key -> true when unfolded
   let sections = $state(saved.sections ?? {}) // which foldable sections are open
   $effect(() => {
     try {
-      localStorage.setItem("ui", JSON.stringify({ maxNew, autoSum, sortBy, expanded, sections }))
+      localStorage.setItem("ui", JSON.stringify({ maxNew, autoSum, push, sortBy, expanded, sections }))
     } catch {}
   })
 
@@ -135,7 +136,7 @@
     const res = await fetch("/api/summarize", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids: selected }),
+      body: JSON.stringify({ ids: selected, push }),
     })
     if (!res.ok) return alert((await res.json()).detail)
     job = "summarize"
@@ -151,7 +152,7 @@
     const res = await fetch(channels ? "/api/fetch-channels" : "/api/fetch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: urlText, max_new: maxNew || 0, summarize: autoSum }),
+      body: JSON.stringify({ text: urlText, max_new: maxNew || 0, summarize: autoSum, push }),
     })
     if (!res.ok) return alert((await res.json()).detail)
     job = "fetch"
@@ -302,6 +303,7 @@
     <div class="flex flex-wrap items-center gap-3">
       <label class="text-sm">Max new <input type="number" min="0" class="{input} ml-1 w-16 py-1" bind:value={maxNew} /></label>
       <label class="text-sm"><input type="checkbox" bind:checked={autoSum} /> Summarize new</label>
+      <label class="text-sm"><input type="checkbox" bind:checked={push} /> Send to GitHub</label>
       {#if running}
         <button class={btnGray} onclick={stopFetch}>Stop</button>
       {/if}
