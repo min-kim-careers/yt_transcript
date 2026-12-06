@@ -251,7 +251,7 @@ def report_errors():
     """If this job logged any errors, upload its whole log so they show up in the review."""
     if not (GITHUB_TOKEN and SUMMARIES_REPO) or not any(l["level"] == "error" for l in job["log"]):
         return
-    text = "\n".join(time.strftime("%H:%M:%S UTC  ", time.gmtime(l["time"])) + l["msg"] for l in job["log"])
+    text = "\n".join(time.strftime("%Y-%m-%d %H:%M:%S UTC  ", time.gmtime(l["time"])) + l["msg"] for l in job["log"])
     try:
         path = upload("_errors.txt", text, "job errors")
         log(f"Sent this error log to GitHub ({path})", "warn")

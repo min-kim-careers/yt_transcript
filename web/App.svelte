@@ -218,7 +218,7 @@
     copy(text, key)
   }
 
-  const logTime = (l) => new Date(l.time * 1000).toLocaleTimeString("sv")
+  const logTime = (l) => new Date(l.time * 1000).toLocaleString("sv")
   const logIcons = { info: "•", ok: "✓", warn: "⚠", error: "✗" }
   // one log line as text: a divider for each job's title, else "time icon message"
   const logLine = (l) =>
