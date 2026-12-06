@@ -22,7 +22,7 @@ services:
     working_dir: /web
     volumes:
       - ./web:/web
-      - /web/node_modules            # container's own node_modules, not the host's
+      - node-modules:/web/node_modules   # container's own node_modules, not the host's
     environment:
       API_URL: http://api:8000
     command: sh -c "npm i -g pnpm@10.8.0 && pnpm install && pnpm dev --host 0.0.0.0"
@@ -32,3 +32,4 @@ services:
 
 volumes:
   pip-cache:
+  node-modules:
