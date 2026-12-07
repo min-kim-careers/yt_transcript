@@ -75,15 +75,18 @@ def _raise_if_rate_limited(e):
 
 CHANNEL_RE = re.compile(r"youtube\.com/((?:@|channel/|c/|user/)[^\s/?#,;|\"'<>]+)")
 HANDLE_RE = re.compile(r"(?<![\w/.])@[^\s/?#,;|\"'<>@]+")  # a bare "@handle" typed on its own
+TAB_RE = re.compile(r"/(streams)/?(?:[?#]|$)")  # a pasted Live tab link stays a Live tab
 
 
 def parse_channels(text):
-    """Pasted text -> (channel URLs as .../videos, rejected links). Checks the format only, no request."""
+    """Pasted text -> (channel URLs as .../videos, or .../streams if pasted so, rejected links).
+    Checks the format only, no request."""
     ok, bad = [], []
     for url in parse_urls(text):
         m = CHANNEL_RE.search(url)
         if m:
-            ok.append(f"https://www.youtube.com/{m.group(1)}/videos")
+            tab = TAB_RE.search(url)
+            ok.append(f"https://www.youtube.com/{m.group(1)}/{tab.group(1) if tab else 'videos'}")
         else:
             bad.append(url)
     for handle in HANDLE_RE.findall(URL_RE.sub(" ", text)):
