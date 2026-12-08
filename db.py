@@ -147,6 +147,15 @@ def search(q=""):
                    WHERE title LIKE ? OR channel LIKE ? ORDER BY upload_date DESC""", (f"%{q}%",) * 2)
 
 
+def unsummarised(since):
+    """IDs of transcripts uploaded on or after since ("YYYY-MM-DD") with no summary yet,
+    in channel list order (channels not in the list last)."""
+    return [r["id"] for r in _run("""SELECT v.id FROM videos v LEFT JOIN channels c ON c.name = v.channel
+                                      WHERE v.status = 'ok' AND v.upload_date >= ?
+                                        AND NOT EXISTS (SELECT 1 FROM summaries WHERE video_id = v.id)
+                                      ORDER BY c.position IS NULL, c.position, v.upload_date DESC""", (since,))]
+
+
 def get(vid):
     rows = _run("SELECT * FROM videos WHERE id = ?", (vid,))
     return rows[0] if rows else None

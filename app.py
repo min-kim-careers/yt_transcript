@@ -104,6 +104,8 @@ def fetch_one(ydl, vid, prefix, min_date=""):
             if wait(pause):
                 return False
             continue  # retry the same video
+        except core.NotReady as e:
+            log(f"Not ready yet ({e}), will retry next run: {vid} {prefix}", "warn")
         except Exception as e:
             log(f"Couldn't get video {vid}, will retry next run ({e}) {prefix}", "error")
         else:
@@ -119,12 +121,16 @@ def fetch_one(ydl, vid, prefix, min_date=""):
 
 
 def run_job(sources, max_new, summarize=False, push=True, newest=0):
-    """Fetch new videos from each URL, then (if asked) summarise the ones just fetched."""
+    """Fetch new videos from each URL, then (if asked) summarise them plus recent ones a past run missed."""
     try:
         fetched = fetch_all(sources, max_new, newest)
-        if summarize and fetched and not job["stop"]:
-            log(f"Summarising {len(fetched)} new video(s)")
-            push_summaries(summarize_all(fetched), push)
+        if summarize and not job["stop"]:
+            # also videos a past run missed (e.g. Gemini quota ran out), top channels first
+            since = time.strftime("%Y-%m-%d", time.localtime(time.time() - MAX_AGE_DAYS * 86400))
+            ids = list(dict.fromkeys(db.unsummarised(since) + fetched))
+            if ids:
+                log(f"Summarising {len(ids)} video(s)")
+                push_summaries(summarize_all(ids), push)
     finally:
         finish()
 
@@ -163,8 +169,9 @@ def fetch_all(sources, max_new, newest):
                     return fetched
                 ok = fetch_one(ydl, vid, f"({n}/{len(new)})", min_date)
                 known.add(vid)
-                old = (db.get(vid) or {}).get("status") == "old"
-                if not old:  # old ones don't count toward max_new or get summarised
+                row = db.get(vid)  # None if not stored (e.g. stream not ready)
+                old = row and row["status"] == "old"
+                if row and not old:  # old or unstored ones don't count toward max_new or get summarised
                     fetched.append(vid)
                 if not ok:
                     return fetched

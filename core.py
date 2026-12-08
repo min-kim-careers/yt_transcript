@@ -1,6 +1,7 @@
 """YouTube logic only: list channel videos, fetch captions, parse, filter. No web or database code."""
 import json
 import re
+import time
 from itertools import islice
 from pathlib import Path
 
@@ -44,6 +45,7 @@ VIDEO_ID_RE = re.compile(r"(?:[?&]v=|youtu\.be/|/shorts/|/live/)([\w-]{11})")
 
 RATE_LIMIT_SIGNS =("429", "Too Many Requests", "not a bot")
 GONE_SIGNS = ("Private video", "Video unavailable", "has been removed", "members-only")
+NOT_READY_SIGNS = ("live event will begin", "Premieres in")
 
 YDL_OPTS = {"quiet": True, "no_warnings": True, "skip_download": True, "ignore_no_formats_error": True,
             # rough upload dates ("3 days ago") in channel listings, so old videos are skipped unfetched
@@ -53,6 +55,10 @@ SCAN_LIMIT = 30  # with a per-channel limit, look at most this far down each lis
 
 class RateLimited(Exception):
     pass
+
+
+class NotReady(Exception):
+    """A live stream that is upcoming, live, or ended too recently to have captions. Not stored, so retried next run."""
 
 
 def new_ydl():
@@ -216,18 +222,29 @@ def fetch_video(ydl, vid, min_date=""):
         if min_date and d and d < min_date:
             v["status"] = "old"
             return v
+        live = info.get("live_status")
+        if live in ("is_upcoming", "is_live", "post_live"):
+            raise NotReady(live)
         track = pick_track(info)
         if not track:
+            # captions for a finished stream can take hours to appear
+            ended = (info.get("release_timestamp") or info.get("timestamp") or 0) + (info.get("duration") or 0)
+            if live == "was_live" and time.time() - ended < 86400:
+                raise NotReady("stream ended under 24h ago, no captions yet")
             v["status"] = "no_captions"
             return v
         lang, ext, sub_url = track
         raw = ydl.urlopen(sub_url).read().decode("utf-8", errors="replace")
+    except NotReady:
+        raise
     except Exception as e:
         _raise_if_rate_limited(e)
+        if any(s in str(e) for s in NOT_READY_SIGNS):
+            raise NotReady(str(e)) from e
         if any(s in str(e) for s in GONE_SIGNS):
             v["status"] = "unavailable"
             return v
-        raise  # other errors (e.g. upcoming live): not stored, so retried next run
+        raise  # other errors: not stored, so retried next run
     chunks = to_chunks(parse_json3(raw) if ext == "json3" else parse_vtt(raw))
     v.update(lang=lang, status="ok",
              full_text=" ".join(c for _, c in chunks), filtered_text=filter_chunks(chunks))
