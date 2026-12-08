@@ -1,41 +1,32 @@
 # YouTube Transcripts
 
-A small personal tool that fetches Korean/English transcripts from YouTube channels, playlists or videos, stores them in SQLite, and keeps the market-related parts so they can be pasted into an LLM.
+Daily pipeline that summarises Korean and English market videos with Gemini and publishes the useful ones to a GitHub repo. Runs unattended on a Debian mini PC.
 
-- Paste channel / playlist / video URLs, fetch new videos one at a time (with rate-limit backoff and a Stop button)
-- Browse by fetch day and channel, tick videos, copy or download them as one text block
-- Keyword filter keeps market-relevant 45-second chunks (prices, rates, tickers, sectors…)
+```
+cron (daily) → yt-dlp: new videos from saved channels → transcript → SQLite
+             → Gemini Flash (Flash-Lite fallback), JSON schema, relevance flag
+             → relevant summaries → one file per run in yt_summaries
+```
 
-Built with FastAPI, [yt-dlp](https://github.com/yt-dlp/yt-dlp), SQLite, Svelte 5, Vite and Tailwind.
+![A run falls back from Gemini Flash to Flash-Lite on a 429 and still finishes](screenshot.png)
+
+- **Rate-limit safe:** never re-fetches known videos; 2s delay; 60/180/600s backoff on 429.
+- **Model fallback:** tries each Gemini model in order, retries, then stops cleanly.
+- **Versioned prompts:** a prompt change re-summarises only stale videos.
+- **Web UI** to manage channels, browse transcripts and watch the job log.
+
+Stack: Python, FastAPI, yt-dlp, SQLite, Gemini API, Svelte 5, Tailwind, Docker Compose.
+
+**Dropped:** a local 8B model. Too slow, couldn't run 24/7, and long transcripts needed chunking.
+
+**How it was built:** I designed it, reviewed every change and run it. Most code was written with Claude (AI pair programming); `CLAUDE.md` holds my rules for it.
 
 ## Run
-
-With Docker:
 
 ```bash
 docker compose -f compose.dev.yml up -d    # http://localhost:5173
 ```
 
-Without Docker:
+`.env`: `GEMINI_API_KEY` (free from Google AI Studio). Optional: `GITHUB_TOKEN` (fine-grained, Contents read/write on one repo) and `SUMMARIES_REPO` to publish summaries. Optional `keywords.local.txt` (one per line) for the transcript filter.
 
-```bash
-pip install -r requirements.txt
-uvicorn app:app --reload                   # API on :8000
-cd web && pnpm install && pnpm dev         # UI on http://localhost:5173
-```
-
-Try a small "Max new videos" first.
-
-Summaries: put `GEMINI_API_KEY=...` (free key from Google AI Studio) in `.env`.
-
-Optional: set `GITHUB_TOKEN` (fine-grained, Contents read/write on one repo) and `SUMMARIES_REPO` (e.g. `you/yt_summaries`) in `.env` to upload each run's summaries there.
-
-Channels: add them under "Channels" in the app (paste one or many links/@handles), optionally with a title filter (e.g. a guest's name), then use "Fetch my channels". It checks each enabled channel's newest 10 videos. They're stored in `transcripts.db`, not in git (an old `channels.local.txt` is imported once). Tick "Summarize new" to summarise new videos in the same run.
-
-Filter keywords live in `keywords.local.txt` (one per line, `#` for comments; not committed). Without it, only numbers with units are matched. Restart the API after editing.
-
-## Disclaimer
-
-- For personal use. You are responsible for following [YouTube's Terms of Service](https://www.youtube.com/t/terms) and for respecting the copyright of the creators whose transcripts you fetch. Don't redistribute fetched transcripts.
-- Not affiliated with YouTube or Google.
-- Nothing here is financial advice.
+For personal use. Follow YouTube's Terms of Service and don't redistribute transcripts. Not financial advice.
