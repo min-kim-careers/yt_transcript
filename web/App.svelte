@@ -328,11 +328,15 @@
             <div class="max-h-80 overflow-auto">
               <table class="w-full table-fixed text-sm">
                 <thead class="text-xs {muted}">
-                  <tr><th class="text-left font-normal">Channel</th><th class="w-2/5 text-left font-normal">Title filter</th><th class="w-12 font-normal">On</th><th class="w-8"></th></tr>
+                  <tr><th class="w-10"></th><th class="text-left font-normal">Channel</th><th class="w-2/5 text-left font-normal">Title filter</th><th class="w-12 font-normal">On</th><th class="w-8"></th></tr>
                 </thead>
                 <tbody>
                   {#each shownChannels as c (c.url)}
                     <tr class={c.enabled ? "" : "opacity-50"}>
+                      <td class="whitespace-nowrap" title="Top channels are fetched and summarised first">
+                        <button class={iconBtn} onclick={() => updateChannel(c.url, { move: -1 })}>↑</button
+                        ><button class={iconBtn} onclick={() => updateChannel(c.url, { move: 1 })}>↓</button>
+                      </td>
                       <td class="truncate py-1.5">
                         {#if c.status === "failed"}<span class="text-red-600" title="Last fetch failed">✗</span>{/if}
                         <a class="hover:underline" href={c.url} target="_blank">{c.name || c.url.split("/")[3]}</a>

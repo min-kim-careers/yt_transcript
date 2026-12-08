@@ -317,11 +317,14 @@ class ChannelUpdate(BaseModel):
     url: str
     title_filter: str | None = None
     enabled: bool | None = None
+    move: int = 0  # -1 up, +1 down in the list
 
 
 @app.patch("/api/channels")
 def update_channel(req: ChannelUpdate):
-    db.update_channel(req.url, **req.model_dump(exclude={"url"}, exclude_none=True))
+    db.update_channel(req.url, **req.model_dump(exclude={"url", "move"}, exclude_none=True))
+    if req.move:
+        db.move_channel(req.url, req.move)
     return {"ok": True}
 
 

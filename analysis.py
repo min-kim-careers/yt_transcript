@@ -10,7 +10,7 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 # Tried in order; the lite model has its own capacity, so it often works when the main one is busy
 GEMINI_MODELS = os.environ.get("GEMINI_MODELS", "gemini-flash-latest,gemini-flash-lite-latest").split(",")
 BUSY_WAITS = (10, 30)  # seconds to wait before retrying the whole list when every model is busy (HTTP 429/503)
-PROMPT_VERSION = 7   # bump after changing the prompt or schema: older summaries count as stale
+PROMPT_VERSION = 8   # bump after changing the prompt or schema: older summaries count as stale
 
 TAGS = ["us-stocks", "kr-stocks", "rates", "inflation", "fx", "bonds", "commodities", "crypto",
         "real-estate", "semiconductors", "ai", "earnings", "macro", "politics", "technical-analysis"]
@@ -48,7 +48,7 @@ RULES = """Rules:
 - Write in English.
 
 Fields:
-- relevant: true if the video gives views or data useful for investing in global, US or Korean shares, chips and AI, rates and central banks, credit, gold, currencies, or investing evidence (leverage, ETFs, allocation). Otherwise false.
+- relevant: true only if the video gives views or data on listed shares or ETFs (global, US or Korean), chips and AI, rates and central banks, credit, gold or currencies, or investing evidence (leverage, ETFs, allocation). Crypto and property don't count. Otherwise false.
 - relevance_reason: one short line saying why.
 - If relevant is false, stop there: leave every other field empty (empty string or empty list).
 - core_claim: the speaker's main claim, one or two sentences.

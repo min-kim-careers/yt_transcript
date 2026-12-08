@@ -32,6 +32,10 @@ def init():
     # relevant: 0 if Gemini judged the video not useful for investing (kept, but not pushed). Added later.
     if "relevant" not in {c["name"] for c in _run("PRAGMA table_info(summaries)")}:
         _run("ALTER TABLE summaries ADD COLUMN relevant INTEGER DEFAULT 1")
+    # position: list order of channels; top ones are fetched and summarised first. Added later.
+    if "position" not in {c["name"] for c in _run("PRAGMA table_info(channels)")}:
+        _run("ALTER TABLE channels ADD COLUMN position INTEGER DEFAULT 0")
+        _renumber([c["url"] for c in _run("SELECT url FROM channels ORDER BY added_at, url")])
     # Channels for "Fetch my channels". name/status are filled in by the first fetch.
     _run("""CREATE TABLE IF NOT EXISTS channels (
         url TEXT PRIMARY KEY, name TEXT DEFAULT '', title_filter TEXT DEFAULT '',
@@ -63,14 +67,14 @@ def next_job_id():
 
 
 def channels():
-    return _run("SELECT * FROM channels ORDER BY added_at, url")
+    return _run("SELECT * FROM channels ORDER BY position")
 
 
 def add_channel(url):
     """Returns True if added, False if already listed."""
     if _run("SELECT 1 FROM channels WHERE url = ?", (url,)):
         return False
-    _run("INSERT INTO channels (url) VALUES (?)", (url,))
+    _run("INSERT INTO channels (url, position) VALUES (?, (SELECT COALESCE(MAX(position), -1) + 1 FROM channels))", (url,))
     return True
 
 
@@ -80,6 +84,22 @@ def update_channel(url, **fields):
     if fields:
         sets = ",".join(f"{k} = ?" for k in fields)
         _run(f"UPDATE channels SET {sets} WHERE url = ?", (*fields.values(), url))
+
+
+def move_channel(url, step):
+    """Move a channel up (step -1) or down (+1) one place in the list."""
+    urls = [c["url"] for c in channels()]
+    i = urls.index(url) if url in urls else -1
+    j = i + step
+    if i >= 0 and 0 <= j < len(urls):
+        urls[i], urls[j] = urls[j], urls[i]
+        _renumber(urls)
+
+
+def _renumber(urls):
+    """Save the list order: position 0, 1, 2... in the order given."""
+    for pos, url in enumerate(urls):
+        _run("UPDATE channels SET position = ? WHERE url = ?", (pos, url))
 
 
 def delete_channel(url):
