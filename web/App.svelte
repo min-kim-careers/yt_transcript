@@ -179,6 +179,12 @@
     loadChannels()
   }
 
+  // switch all shown channels (all, or those matching the filter) on or off
+  async function setAllChannels(on) {
+    for (const c of shownChannels) await sendJson("/api/channels", "PATCH", { url: c.url, enabled: on })
+    loadChannels()
+  }
+
   async function removeChannel(c) {
     if (!confirm(`Remove ${c.name || c.url}?`)) return
     await fetch(`/api/channels?url=${encodeURIComponent(c.url)}`, { method: "DELETE" })
@@ -328,7 +334,13 @@
             <div class="max-h-80 overflow-auto">
               <table class="w-full table-fixed text-sm">
                 <thead class="text-xs {muted}">
-                  <tr><th class="w-10"></th><th class="text-left font-normal">Channel</th><th class="w-2/5 text-left font-normal">Title filter</th><th class="w-12 font-normal">On</th><th class="w-8"></th></tr>
+                  <tr><th class="w-10"></th><th class="text-left font-normal">Channel</th><th class="w-2/5 text-left font-normal">Title filter</th><th class="w-12 font-normal"
+                    ><label class="relative inline-flex cursor-pointer align-middle" title="Switch all shown channels on or off">
+                      <input type="checkbox" class="peer sr-only" checked={shownChannels.length > 0 && shownChannels.every((c) => c.enabled)}
+                        onchange={(e) => setAllChannels(e.target.checked)} />
+                      <span class="h-5 w-9 rounded-full bg-gray-300 transition peer-checked:bg-blue-600 dark:bg-gray-600 after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-white after:transition peer-checked:after:translate-x-4"></span>
+                    </label></th
+                  ><th class="w-8"></th></tr>
                 </thead>
                 <tbody>
                   {#each shownChannels as c (c.url)}
