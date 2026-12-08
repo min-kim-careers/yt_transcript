@@ -32,14 +32,14 @@ def init():
     # relevant: 0 if Gemini judged the video not useful for investing (kept, but not pushed). Added later.
     if "relevant" not in {c["name"] for c in _run("PRAGMA table_info(summaries)")}:
         _run("ALTER TABLE summaries ADD COLUMN relevant INTEGER DEFAULT 1")
-    # position: list order of channels; top ones are fetched and summarised first. Added later.
-    if "position" not in {c["name"] for c in _run("PRAGMA table_info(channels)")}:
-        _run("ALTER TABLE channels ADD COLUMN position INTEGER DEFAULT 0")
-        _renumber([c["url"] for c in _run("SELECT url FROM channels ORDER BY added_at, url")])
     # Channels for "Fetch my channels". name/status are filled in by the first fetch.
     _run("""CREATE TABLE IF NOT EXISTS channels (
         url TEXT PRIMARY KEY, name TEXT DEFAULT '', title_filter TEXT DEFAULT '',
         enabled INTEGER DEFAULT 1, status TEXT DEFAULT '', added_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
+    # position: list order of channels; top ones are fetched and summarised first. Added later.
+    if "position" not in {c["name"] for c in _run("PRAGMA table_info(channels)")}:
+        _run("ALTER TABLE channels ADD COLUMN position INTEGER DEFAULT 0")
+        _renumber([c["url"] for c in _run("SELECT url FROM channels ORDER BY added_at, url")])
     # Job log, kept across jobs and restarts (only the newest LOG_KEEP lines)
     _run("""CREATE TABLE IF NOT EXISTS logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT, job INTEGER, time REAL, level TEXT, msg TEXT)""")
