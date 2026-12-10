@@ -8,11 +8,12 @@
   let autoSum = $state(saved.autoSum ?? true) // summarise new videos right after fetching
   let push = $state(saved.push ?? true) // send summaries to GitHub
   let sortBy = $state(saved.sortBy ?? "fetched") // list order
+  let byChannel = $state(saved.byChannel ?? true) // "Recently fetched": split each day into channel groups
   let expanded = $state(saved.expanded ?? {}) // video group key -> true when unfolded
   let sections = $state(saved.sections ?? {}) // which foldable sections are open
   $effect(() => {
     try {
-      localStorage.setItem("ui", JSON.stringify({ maxNew, autoSum, push, sortBy, expanded, sections }))
+      localStorage.setItem("ui", JSON.stringify({ maxNew, autoSum, push, sortBy, byChannel, expanded, sections }))
     } catch {}
   })
 
@@ -56,6 +57,7 @@
       const ka = fetchDay(a) + "|" + a.channel, kb = fetchDay(b) + "|" + b.channel
       return (
         fetchDay(b).localeCompare(fetchDay(a)) ||
+        (!byChannel && b.fetched_at.localeCompare(a.fetched_at)) ||
         groupLatest[kb].localeCompare(groupLatest[ka]) ||
         ka.localeCompare(kb) ||
         b.fetched_at.localeCompare(a.fetched_at)
@@ -437,6 +439,9 @@
         <option value="channel">Channel</option>
         <option value="status">Status</option>
       </select>
+      {#if sortBy === "fetched"}
+        <label class="text-sm whitespace-nowrap"><input type="checkbox" bind:checked={byChannel} /> By channel</label>
+      {/if}
       <input class="{input} min-w-0 flex-1 py-1" placeholder="Search title or channel" bind:value={q} oninput={() => ((shown = 1), loadVideos())} />
       <span class="text-sm whitespace-nowrap {muted}">{videos.length}</span>
     </div>
@@ -482,7 +487,7 @@
             >
           </li>
         {/if}
-        {#if grouped && expanded[day] && (!prev || chKey(prev) !== ch)}
+        {#if grouped && byChannel && expanded[day] && (!prev || chKey(prev) !== ch)}
           <li class="py-2.5 pl-4">
             <input
               type="checkbox"
@@ -495,8 +500,8 @@
             >
           </li>
         {/if}
-        {#if !grouped || (expanded[day] && expanded[ch])}
-        <li class="py-2 {grouped ? 'pl-8' : ''}">
+        {#if !grouped || (expanded[day] && (!byChannel || expanded[ch]))}
+        <li class="py-2 {grouped ? (byChannel ? 'pl-8' : 'pl-4') : ''}">
           <input
             type="checkbox"
             class="mr-2"
