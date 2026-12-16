@@ -55,7 +55,7 @@ Fields:
 - relevance_reason: one short line saying why.
 - speakers: each name, and host or guest.
 - core_claim: the main claim, one sentence.
-- sector_calls: shares only (views on bonds or loans go in crash_evidence). Up to 5, each as: sector | better or worse | reason | by when | evidence and source. Sectors: US tech, chips/memory, Korea, global value, Australia, gold, other (name it).
+- sector_calls: shares and gold only (views on bonds or loans go in crash_evidence). Up to 5, each as: sector | better or worse | reason | by when | evidence and source. Sectors: US tech, chips/memory, Korea, global value, Australia, gold, other (name it).
 - crash_evidence: only items with a stated number. Up to 5, each as: type | improving or worsening | figure | figure's date | data source. Give the date and source only if stated; never use the video date or the speaker's name for them. Types: credit (spreads, defaults, corporate bond and loan yields), rates (central banks, government bond yields), jobs, earnings, AI spending, forced selling, valuation (share prices against earnings).
 - market_calls: up to 3 forecasts for an index, central bank or yield, each as: what | level, range or direction | by when | who.
 - investing_evidence: up to 2 studies or data points on leverage, ETFs or investing gradually.
