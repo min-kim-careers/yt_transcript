@@ -10,7 +10,7 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 # Tried in order; the lite model has its own capacity, so it often works when the main one is busy
 GEMINI_MODELS = os.environ.get("GEMINI_MODELS", "gemini-flash-latest,gemini-flash-lite-latest").split(",")
 BUSY_WAITS = (10, 30)  # seconds to wait before retrying the whole list when every model is busy (HTTP 429/503)
-PROMPT_VERSION = 9   # bump after changing the prompt or schema: older summaries count as stale
+PROMPT_VERSION = 10   # bump after changing the prompt or schema: older summaries count as stale
 
 # The model must answer with exactly this JSON. The size limits keep answers short.
 def items(count, chars=200):
@@ -26,12 +26,13 @@ SCHEMA = {
         "core_claim": {"type": "string", "maxLength": 300},
         "sector_calls": items(5, chars=350),
         "crash_evidence": items(5, chars=300),
+        "market_calls": items(3, chars=250),
         "investing_evidence": items(2, chars=250),
         "changed_view": {"type": "string", "maxLength": 250},
         "would_change_view": items(3),
     },
     "required": ["relevant", "relevance_reason", "speakers", "core_claim", "sector_calls", "crash_evidence",
-                 "investing_evidence", "changed_view", "would_change_view"],
+                 "market_calls", "investing_evidence", "changed_view", "would_change_view"],
 }
 
 PROMPT = """You extract evidence from a market video for a long-term ETF investor who needs to decide:
@@ -43,9 +44,9 @@ The video's date, channel and title come before the transcript.
 Rules:
 - Only report what is said. No opinions or advice of your own.
 - Convert relative dates ("next year", "by spring") to calendar dates using the video date. If the video date is "not given", keep the speaker's words.
-- Name who makes each claim. Don't credit a guest's or quoted source's view to the host.
+- Keep names in their original script, e.g. 성상현. Name who makes each claim. Don't credit a guest's or quoted source's view to the host.
 - Copy numbers exactly. Keep Korean numbers in their original units with English in brackets, e.g. 3조원 (3 trillion won).
-- Write "not given" for missing details. Never guess or fill in.
+- Inside an item, write "not given" for a missing detail. Never guess or fill in. If a whole field has nothing, leave it empty.
 - Include evidence on both sides, not just the alarming side.
 - One item per point. Ignore ads, sponsorships, greetings and channel promotion. Write in English.
 
@@ -54,8 +55,9 @@ Fields:
 - relevance_reason: one short line saying why.
 - speakers: each name, and host or guest.
 - core_claim: the main claim, one sentence.
-- sector_calls: up to 5, each as: sector | better or worse | reason | by when | evidence and source. Sectors: US tech, chips/memory, Korea, global value, Australia, gold, other (name it).
-- crash_evidence: up to 5, each as: type | improving or worsening | figure | figure's date | source. Types: credit, jobs, earnings, AI spending, rates, forced selling, valuation.
+- sector_calls: shares only (views on bonds or loans go in crash_evidence). Up to 5, each as: sector | better or worse | reason | by when | evidence and source. Sectors: US tech, chips/memory, Korea, global value, Australia, gold, other (name it).
+- crash_evidence: only items with a stated number. Up to 5, each as: type | improving or worsening | figure | figure's date | data source. Give the date and source only if stated; never use the video date or the speaker's name for them. Types: credit (spreads, defaults, corporate bond and loan yields), rates (central banks, government bond yields), jobs, earnings, AI spending, forced selling, valuation (share prices against earnings).
+- market_calls: up to 3 forecasts for an index, central bank or yield, each as: what | level, range or direction | by when | who.
 - investing_evidence: up to 2 studies or data points on leverage, ETFs or investing gradually.
 - changed_view: what the speaker says they changed their mind on, and why. Empty if none.
 - would_change_view: up to 3, each a specific level, data release or event. Empty if none."""
@@ -116,7 +118,8 @@ def to_text(v, s):
     if s.get("relevant") is False:
         return "\n".join(lines)
     for label, key in [("Speakers", "speakers"), ("Core claim", "core_claim"), ("Sector calls", "sector_calls"),
-                       ("Crash evidence", "crash_evidence"), ("Investing evidence", "investing_evidence"),
+                       ("Crash evidence", "crash_evidence"), ("Market calls", "market_calls"),
+                       ("Investing evidence", "investing_evidence"),
                        ("Changed view", "changed_view"), ("Would change their view", "would_change_view"),
                        # only in summaries made before PROMPT_VERSION 9
                        ("Key argument", "key_argument"), ("Data cited", "data_cited"),
