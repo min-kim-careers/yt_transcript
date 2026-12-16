@@ -208,7 +208,8 @@ def summarize_all(ids):
             continue
         log(f"Summarising: {v['title']} {prefix}")
         try:
-            summary, model = analysis.summarize(v["full_text"], log)
+            header = f"Video date: {v['upload_date'] or 'not given'}\nChannel: {v['channel']}\nTitle: {v['title']}"
+            summary, model = analysis.summarize(f"{header}\n\nTranscript:\n{v['full_text']}", log)
         except (analysis.Busy, urllib.error.URLError) as e:  # next videos would fail the same way
             log(f"Stopped summarising: {'Gemini is busy on all models, try later' if isinstance(e, analysis.Busy) else 'no network'} ({getattr(e, 'reason', e)})", "error")
             return done

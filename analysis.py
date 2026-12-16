@@ -10,10 +10,7 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 # Tried in order; the lite model has its own capacity, so it often works when the main one is busy
 GEMINI_MODELS = os.environ.get("GEMINI_MODELS", "gemini-flash-latest,gemini-flash-lite-latest").split(",")
 BUSY_WAITS = (10, 30)  # seconds to wait before retrying the whole list when every model is busy (HTTP 429/503)
-PROMPT_VERSION = 8   # bump after changing the prompt or schema: older summaries count as stale
-
-TAGS = ["us-stocks", "kr-stocks", "rates", "inflation", "fx", "bonds", "commodities", "crypto",
-        "real-estate", "semiconductors", "ai", "earnings", "macro", "politics", "technical-analysis"]
+PROMPT_VERSION = 9   # bump after changing the prompt or schema: older summaries count as stale
 
 # The model must answer with exactly this JSON. The size limits keep answers short.
 def items(count, chars=200):
@@ -25,43 +22,43 @@ SCHEMA = {
     "properties": {
         "relevant": {"type": "boolean"},
         "relevance_reason": {"type": "string", "maxLength": 150},
-        "core_claim": {"type": "string", "maxLength": 400},
-        "key_argument": items(3, chars=250),
+        "speakers": items(4, chars=80),
+        "core_claim": {"type": "string", "maxLength": 300},
+        "sector_calls": items(5, chars=350),
+        "crash_evidence": items(5, chars=300),
+        "investing_evidence": items(2, chars=250),
+        "changed_view": {"type": "string", "maxLength": 250},
         "would_change_view": items(3),
-        "data_cited": items(8),
-        "tickers_markets": items(10, chars=40),
-        "predictions": items(8),
-        "speaker_actions": items(8),
-        "unsourced_claims": items(3),
-        "tags": {"type": "array", "items": {"enum": TAGS}, "maxItems": 5},
     },
-    "required": ["relevant", "relevance_reason", "core_claim", "key_argument", "would_change_view", "data_cited", "tickers_markets", "predictions",
-                 "speaker_actions", "unsourced_claims", "tags"],
+    "required": ["relevant", "relevance_reason", "speakers", "core_claim", "sector_calls", "crash_evidence",
+                 "investing_evidence", "changed_view", "would_change_view"],
 }
 
-RULES = """Rules:
-- Only report what the speaker says. No opinions, no advice of your own.
+PROMPT = """You extract evidence from a market video for a long-term ETF investor who needs to decide:
+1) which sectors to keep or add to
+2) whether crash risk is rising, which affects how fast to invest
+
+The video's date, channel and title come before the transcript.
+
+Rules:
+- Only report what is said. No opinions or advice of your own.
+- Convert relative dates ("next year", "by spring") to calendar dates using the video date. If the video date is "not given", keep the speaker's words.
+- Name who makes each claim. Don't credit a guest's or quoted source's view to the host.
 - Copy numbers exactly. Keep Korean numbers in their original units with English in brackets, e.g. 3조원 (3 trillion won).
-- Write "unclear" rather than guessing. Use an empty list when there is nothing for a field.
-- One item per distinct point. Never repeat an item or list near-identical variants of it.
-- Ignore ads, sponsorships, greetings and channel promotion.
-- Write in English.
+- Write "not given" for missing details. Never guess or fill in.
+- Include evidence on both sides, not just the alarming side.
+- One item per point. Ignore ads, sponsorships, greetings and channel promotion. Write in English.
 
 Fields:
-- relevant: true only if the video gives views or data on listed shares or ETFs (global, US or Korean), chips and AI, rates and central banks, credit, gold or currencies, or investing evidence (leverage, ETFs, allocation). Crypto and property don't count. Otherwise false.
+- relevant: true only if the video has evidence for either decision, or on leverage, ETFs or investing pace. Crypto and property count only if tied to credit or bank stress. If false, leave all fields except relevance_reason empty.
 - relevance_reason: one short line saying why.
-- If relevant is false, stop there: leave every other field empty (empty string or empty list).
-- core_claim: the speaker's main claim, one or two sentences.
-- key_argument: the main reasons the speaker gives for the core claim, up to 3, each one sentence (the causal chain, not the numbers).
-- would_change_view: what the speaker says would prove them wrong or change their view (a level, data release, event). Empty list if they don't say.
-- data_cited: each number used as evidence, with its source as stated, or "no source". A named paper, study, institution, company report or dataset counts as a source.
-- tickers_markets: tickers, indexes, sectors and markets discussed.
-- predictions: each specific prediction with its timeframe, or "no timeframe" if none is given. Empty list if the speaker makes no predictions.
-- speaker_actions: actions the speaker recommends (buy, sell, wait...), or an empty list.
-- unsourced_claims: factual claims the speaker gives no source for (not claims backed by a named source).
-- tags: pick from the allowed tags only, and only for topics the video actually discusses. Fewer is better than wrong."""
-
-PROMPT = "You extract facts from a market-commentary video transcript.\n\n" + RULES
+- speakers: each name, and host or guest.
+- core_claim: the main claim, one sentence.
+- sector_calls: up to 5, each as: sector | better or worse | reason | by when | evidence and source. Sectors: US tech, chips/memory, Korea, global value, Australia, gold, other (name it).
+- crash_evidence: up to 5, each as: type | improving or worsening | figure | figure's date | source. Types: credit, jobs, earnings, AI spending, rates, forced selling, valuation.
+- investing_evidence: up to 2 studies or data points on leverage, ETFs or investing gradually.
+- changed_view: what the speaker says they changed their mind on, and why. Empty if none.
+- would_change_view: up to 3, each a specific level, data release or event. Empty if none."""
 
 
 class Busy(Exception):
@@ -118,11 +115,12 @@ def to_text(v, s):
              f"Relevant: {'no' if s.get('relevant') is False else 'yes'} – {s.get('relevance_reason') or 'unclear'}"]
     if s.get("relevant") is False:
         return "\n".join(lines)
-    for label, key in [("Core claim", "core_claim"), ("Key argument", "key_argument"),
-                       ("Would change their view", "would_change_view"), ("Data cited", "data_cited"),
-                       ("Tickers/markets", "tickers_markets"), ("Prediction + timeframe", "predictions"),
-                       ("Speaker's recommended action", "speaker_actions"), ("Claims with no source", "unsourced_claims"),
-                       ("Tags", "tags")]:
+    for label, key in [("Speakers", "speakers"), ("Core claim", "core_claim"), ("Sector calls", "sector_calls"),
+                       ("Crash evidence", "crash_evidence"), ("Investing evidence", "investing_evidence"),
+                       ("Changed view", "changed_view"), ("Would change their view", "would_change_view"),
+                       # only in summaries made before PROMPT_VERSION 9
+                       ("Key argument", "key_argument"), ("Data cited", "data_cited"),
+                       ("Prediction + timeframe", "predictions"), ("Speaker's recommended action", "speaker_actions")]:
         val = s.get(key)
         text = "; ".join(val) if isinstance(val, list) else (val or "")
         if text:
