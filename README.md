@@ -1,6 +1,6 @@
 # YouTube Transcripts
 
-Daily pipeline that summarises Korean and English market videos with Gemini and publishes the useful ones to a GitHub repo. Runs unattended on a Debian mini PC.
+Daily pipeline that turns long Korean and English YouTube videos into short, structured summaries with Gemini, and publishes the relevant ones to a separate GitHub repo. Runs unattended on a Debian mini PC. The current prompt is set up for market news.
 
 ```
 cron (daily) → yt-dlp: new videos from saved channels → transcript → SQLite
