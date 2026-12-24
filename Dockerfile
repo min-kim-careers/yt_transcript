@@ -12,6 +12,6 @@ FROM python:3.12-slim
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY *.py ./
+COPY *.py topic*.toml ./
 COPY --from=web /web/dist web/dist
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]

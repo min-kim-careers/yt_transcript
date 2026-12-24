@@ -29,7 +29,7 @@ def init():
     _run("""CREATE TABLE IF NOT EXISTS summaries (
         video_id TEXT PRIMARY KEY, summary TEXT, model TEXT, prompt_version INTEGER,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
-    # relevant: 0 if Gemini judged the video not useful for investing (kept, but not pushed). Added later.
+    # relevant: 0 if Gemini judged the video not relevant to the topic (kept, but not pushed). Added later.
     if "relevant" not in {c["name"] for c in _run("PRAGMA table_info(summaries)")}:
         _run("ALTER TABLE summaries ADD COLUMN relevant INTEGER DEFAULT 1")
     # Channels for "Fetch my channels". name/status are filled in by the first fetch.

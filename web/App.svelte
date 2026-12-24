@@ -298,7 +298,7 @@
 
 <main class="mx-auto my-6 max-w-4xl space-y-8 px-4 font-sans">
   <div class="flex items-center justify-between">
-    <h1 class="text-xl font-bold">YT Transcripts</h1>
+    <h1 class="text-xl font-bold">YouTube Summary Pipeline</h1>
     <!-- folds every section and video group; settings like Max new stay -->
     <button class="text-sm {muted} hover:underline" onclick={() => ((sections = { fetch: false, log: false, videos: false }), (expanded = {}), (shown = 1))}
       >Collapse all</button

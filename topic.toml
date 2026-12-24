@@ -1,0 +1,38 @@
+# What to pull out of each video. To use your own, copy this file to topic.local.toml (kept out of git) and edit it.
+# Restart the app after a change. Bump version if older summaries should count as stale.
+version = 1
+
+intro = "You summarise a video for someone who follows its channel but has no time to watch it, so they can stay up to date and decide whether to watch it in full."
+
+relevant = "true if the video has news, facts, advice or arguments worth knowing. False if it is mostly promotion, small talk or a teaser. If false, leave all fields except relevance_reason empty."
+
+# One table per field, in output order. The name becomes the label ("key_points" -> "Key points").
+# max = most items in a list (leave out for a single text), chars = longest text allowed, ask = what to extract
+[fields.speakers]
+max = 4
+chars = 80
+ask = "each name, and host or guest."
+
+[fields.main_point]
+chars = 300
+ask = "the main message, one or two sentences."
+
+[fields.key_points]
+max = 7
+chars = 300
+ask = "up to 7, most important first, each understandable without the video."
+
+[fields.facts_and_figures]
+max = 5
+chars = 250
+ask = "up to 5 specific numbers, dates or findings, each with its source if stated."
+
+[fields.what_to_do]
+max = 4
+chars = 200
+ask = "up to 4 steps or recommendations the speaker gives. Empty if none."
+
+[fields.coming_up]
+max = 3
+chars = 200
+ask = "up to 3 upcoming events, releases or predictions, each with its date if stated. Empty if none."

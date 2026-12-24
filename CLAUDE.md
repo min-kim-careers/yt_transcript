@@ -1,10 +1,11 @@
-# YouTube Transcripts App
+# YouTube Summary Pipeline
 
-Fetches Korean/English transcripts from YouTube channels/playlists/videos via yt-dlp, stores them in SQLite, filters market-relevant parts, summarises them with Gemini, for pasting into an LLM for market forecasting.
+Fetches Korean/English transcripts from YouTube channels/playlists/videos via yt-dlp, stores them in SQLite, summarises them with Gemini on any topic and publishes the relevant ones to GitHub. Also exports transcripts (full or keyword-filtered) for pasting into an LLM.
 
 ## Structure
 - `core.py`: YouTube logic only (list videos, pick captions, parse json3/vtt, chunk, keyword filter). No web/DB code.
-- `analysis.py`: LLM logic only. Extracts sector and crash-risk evidence. Whole video (date, channel, title + full transcript, not the filtered text) in one Gemini call (OpenAI-compatible API, JSON schema); one try per model in `GEMINI_MODELS`; a busy one (429/503, reason logged) falls through to the next; only if all are busy, the list is retried after 10s and 30s. Formats the template. No web/DB code. `PROMPT_VERSION`: bump after changing the prompt/schema.
+- `analysis.py`: LLM logic only. Builds the prompt and JSON schema from the topic file. Whole video (date, channel, title + full transcript, not the filtered text) in one Gemini call (OpenAI-compatible API, JSON schema); one try per model in `GEMINI_MODELS`; a busy one (429/503, reason logged) falls through to the next; only if all are busy, the list is retried after 10s and 30s. Formats the template. No web/DB code. `PROMPT_VERSION` comes from the topic file.
+- `topic.toml`: the general topic (intro, what is relevant, fields to extract). `topic.local.toml` (gitignored) replaces it if present. Bump its `version` after changing it, and both after changing the rules in `analysis.py`. Read at start-up: restart after a change.
 - `db.py`: SQLite (`transcripts.db`; tables `videos`, `summaries` (one per video; `relevant` 0/1 from Gemini), `channels` (`position` = list order: top channels are fetched and summarised first) and `logs` (newest 2,000 lines)).
 - `app.py`: FastAPI server. One background job at a time (fetch or summarize). Serves `web/dist` at `/` if built.
 - `web/`: Svelte 5 (runes) + Vite + Tailwind v4. Flat: `App.svelte`, `main.js`, `app.css`, `index.html`.

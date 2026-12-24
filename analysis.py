@@ -2,42 +2,40 @@
 import json
 import os
 import time
+import tomllib
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 # Tried in order; the lite model has its own capacity, so it often works when the main one is busy
 GEMINI_MODELS = os.environ.get("GEMINI_MODELS", "gemini-flash-latest,gemini-flash-lite-latest").split(",")
 BUSY_WAITS = (10, 30)  # seconds to wait before retrying the whole list when every model is busy (HTTP 429/503)
-PROMPT_VERSION = 10   # bump after changing the prompt or schema: older summaries count as stale
 
-# The model must answer with exactly this JSON. The size limits keep answers short.
-def items(count, chars=200):
-    return {"type": "array", "items": {"type": "string", "maxLength": chars}, "maxItems": count}
+# What to extract is set in topic.toml, or your own topic.local.toml (kept out of git)
+HERE = Path(__file__).parent
+LOCAL_TOPIC = HERE / "topic.local.toml"
+TOPIC = tomllib.loads((LOCAL_TOPIC if LOCAL_TOPIC.exists() else HERE / "topic.toml").read_text(encoding="utf-8"))
+FIELDS = TOPIC["fields"]
+PROMPT_VERSION = TOPIC["version"]  # summaries made with another version count as stale
 
 
-SCHEMA = {
-    "type": "object",
-    "properties": {
-        "relevant": {"type": "boolean"},
-        "relevance_reason": {"type": "string", "maxLength": 150},
-        "speakers": items(4, chars=80),
-        "core_claim": {"type": "string", "maxLength": 300},
-        "sector_calls": items(5, chars=350),
-        "crash_evidence": items(5, chars=300),
-        "market_calls": items(3, chars=250),
-        "investing_evidence": items(2, chars=250),
-        "changed_view": {"type": "string", "maxLength": 250},
-        "would_change_view": items(3),
-    },
-    "required": ["relevant", "relevance_reason", "speakers", "core_claim", "sector_calls", "crash_evidence",
-                 "market_calls", "investing_evidence", "changed_view", "would_change_view"],
+def field_schema(field):
+    """A field with max is a list of texts, otherwise one text. The size limits keep answers short."""
+    text = {"type": "string", "maxLength": field["chars"]}
+    return {"type": "array", "items": text, "maxItems": field["max"]} if "max" in field else text
+
+
+# The model must answer with exactly this JSON
+PROPERTIES = {
+    "relevant": {"type": "boolean"},
+    "relevance_reason": {"type": "string", "maxLength": 150},
+    **{name: field_schema(field) for name, field in FIELDS.items()},
 }
+SCHEMA = {"type": "object", "properties": PROPERTIES, "required": list(PROPERTIES)}
 
-PROMPT = """You extract evidence from a market video for a long-term ETF investor who needs to decide:
-1) which sectors to keep or add to
-2) whether crash risk is rising, which affects how fast to invest
+PROMPT = f"""{TOPIC["intro"]}
 
 The video's date, channel and title come before the transcript.
 
@@ -51,16 +49,9 @@ Rules:
 - One item per point. Ignore ads, sponsorships, greetings and channel promotion. Write in English.
 
 Fields:
-- relevant: true only if the video has evidence for either decision, or on leverage, ETFs or investing pace. Crypto and property count only if tied to credit or bank stress. If false, leave all fields except relevance_reason empty.
+- relevant: {TOPIC["relevant"]}
 - relevance_reason: one short line saying why.
-- speakers: each name, and host or guest.
-- core_claim: the main claim, one sentence.
-- sector_calls: shares and gold only (views on bonds or loans go in crash_evidence). Up to 5, each as: sector | better or worse | reason | by when | evidence and source. Sectors: US tech, chips/memory, Korea, global value, Australia, gold, other (name it).
-- crash_evidence: only items with a stated number. Up to 5, each as: type | improving or worsening | figure | figure's date | data source. Give the date and source only if stated; never use the video date or the speaker's name for them. Types: credit (spreads, defaults, corporate bond and loan yields), rates (central banks, government bond yields), jobs, earnings, AI spending, forced selling, valuation (share prices against earnings).
-- market_calls: up to 3 forecasts for an index, central bank or yield, each as: what | level, range or direction | by when | who.
-- investing_evidence: up to 2 studies or data points on leverage, ETFs or investing gradually.
-- changed_view: what the speaker says they changed their mind on, and why. Empty if none.
-- would_change_view: up to 3, each a specific level, data release or event. Empty if none."""
+""" + "\n".join(f"- {name}: {field['ask']}" for name, field in FIELDS.items())
 
 
 class Busy(Exception):
@@ -117,15 +108,12 @@ def to_text(v, s):
              f"Relevant: {'no' if s.get('relevant') is False else 'yes'} – {s.get('relevance_reason') or 'unclear'}"]
     if s.get("relevant") is False:
         return "\n".join(lines)
-    for label, key in [("Speakers", "speakers"), ("Core claim", "core_claim"), ("Sector calls", "sector_calls"),
-                       ("Crash evidence", "crash_evidence"), ("Market calls", "market_calls"),
-                       ("Investing evidence", "investing_evidence"),
-                       ("Changed view", "changed_view"), ("Would change their view", "would_change_view"),
-                       # only in summaries made before PROMPT_VERSION 9
-                       ("Key argument", "key_argument"), ("Data cited", "data_cited"),
-                       ("Prediction + timeframe", "predictions"), ("Speaker's recommended action", "speaker_actions")]:
+    # This topic's fields in order, then any others stored by an older topic
+    for key in dict.fromkeys([*FIELDS, *s]):
+        if key in ("relevant", "relevance_reason"):
+            continue
         val = s.get(key)
         text = "; ".join(val) if isinstance(val, list) else (val or "")
         if text:
-            lines.append(f"{label}: {text}")
+            lines.append(f"{key.replace('_', ' ').capitalize()}: {text}")
     return "\n".join(lines)
